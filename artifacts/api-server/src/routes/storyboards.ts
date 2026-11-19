@@ -4,21 +4,14 @@ import { GenerateStoryboardBody, GenerateStoryboardResponse } from "@workspace/a
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { requireAuth } from "../middlewares/auth";
 import { languageInstruction } from "../lib/language";
-import { localizedCameraMove, MULTI_CHARACTER_STYLE_IDS, VIDEO_STYLE_PROFILES, videoStyleProfile } from "../lib/videoStyleProfiles";
+import { directStoryboardChoreography } from "../lib/sceneChoreography";
+import { MULTI_CHARACTER_STYLE_IDS, VIDEO_STYLE_PROFILES, videoStyleProfile } from "../lib/videoStyleProfiles";
 
 const router: IRouter = Router();
 const GENERATION_WINDOW_MS = 15 * 60 * 1000;
 const MAX_GENERATIONS_PER_WINDOW = 5;
 const generationAttempts = new Map<string, { count: number; resetAt: number }>();
 const MULTI_CHARACTER_STYLES = MULTI_CHARACTER_STYLE_IDS;
-const sceneEntrances = ["already-on-stage", "walk-in-left", "walk-in-right", "run-in-left", "run-in-right", "pop-in"] as const;
-const sceneGroupActions = ["story-directed", "talk-and-react", "walk-together", "point-together", "celebrate-together"] as const;
-const sceneExits = ["hold", "walk-off-left", "walk-off-right", "run-off-left", "run-off-right", "exit-together"] as const;
-const sceneTransitions = ["cut", "dissolve", "wipe-left", "wipe-right", "match-left", "match-right"] as const;
-
-function pickOption<T extends string>(value: unknown, options: readonly T[], fallback: T): T {
-  return typeof value === "string" && options.includes(value as T) ? (value as T) : fallback;
-}
 
 function takeGenerationSlot(userId: string): boolean {
   const now = Date.now();
@@ -75,13 +68,13 @@ router.post("/storyboards/generate", requireAuth, async (req, res): Promise<void
             "Write the title, script, hook, takeaway, narration, on-screen text, and every scene field in the selected language. Preserve the source meaning when adapting text from another language.",
             VIDEO_STYLE_PROFILES[styleId]?.prompt ?? videoStyleProfile(styleId).prompt,
             castDirection,
-            "Direct every scene for a finished short film: choose a deliberate wide, medium, or close shot; give the character a visible action and facial reaction; use the style's cinematic camera language; and vary composition instead of repeating a static pose. Use subtle animation throughout, not just at transitions.",
+            "Direct every scene for a finished short film: describe a clear, observable action, facial reaction, props, and setting. Vary the visual beat and composition instead of repeating a static pose. Use subtle character animation throughout, not just at transitions. A separate automatic director pass will choose scene entrances, group actions, exits, transitions, shot sizes, and camera moves from each scene's story beat and its neighbors.",
             MULTI_CHARACTER_STYLES.has(styleId)
               ? "Every visualDirection must show at least two recurring characters interacting, preferably three when the composition allows. Include a primary action and a distinct secondary reaction, with recognizable faces, clothing colors, foreground/background placement, and props. Keep the cast identifiable; avoid an isolated figure or repeated static poses."
               : "Use one clearly readable lead character with expressive pose changes, occasional prop interaction, and a distinct visual beat in each scene.",
             "Return one JSON object with exactly: title, script, hook, takeaway, scenes.",
             `Create exactly ${desiredScenes} scenes with a clear hook, explanation, turn, and memorable takeaway.`,
-            "Each scene must include title, narration, visualDirection, shotType, visualMetaphor, onScreenText, cameraMove, soundCue, seconds, entrance, groupAction, exit, and transitionToNext. Use entrance values already-on-stage, walk-in-left, walk-in-right, run-in-left, run-in-right, or pop-in; groupAction values story-directed, talk-and-react, walk-together, point-together, or celebrate-together; exit values hold, walk-off-left, walk-off-right, run-off-left, run-off-right, or exit-together; and transitionToNext values cut, dissolve, wipe-left, wipe-right, match-left, or match-right.",
+            "Each scene must include title, narration, visualDirection, visualMetaphor, onScreenText, soundCue, and seconds. Describe each beat so the automatic director can choose a matching frame, action, and camera.",
             `Write natural spoken narration at 120–135 words per minute. Aim for about ${targetNarrationWords} narration words total, around ${wordsPerScene} per scene, so speech fills the selected runtime instead of ending early.`,
             "Visual direction must describe an observable action, character expression, environment, and composition. Give each scene narration enough words for its allotted screen time.",
             "Match the requested aspect ratio and style. Avoid copyrighted characters, brand imitation, and unsupported factual claims.",
@@ -113,20 +106,17 @@ router.post("/storyboards/generate", requireAuth, async (req, res): Promise<void
           title: "የቪዲዮ ታሪክ",
           scene: "ትዕይንት",
           visual: "ሐሳቡን በግልጽ እርምጃ የሚያሳይ የስቲክማን ትዕይንት ያሳዩ።",
-          shot: "መካከለኛ ቀረጻ",
         }
       : contentLanguage === "ar"
         ? {
             title: "قصة فيديو",
             scene: "المشهد",
             visual: "أظهر مشهدًا واضحًا للشخصية العصوية يجسّد الفكرة.",
-            shot: "لقطة متوسطة",
           }
         : {
             title: "Video storyboard",
             scene: "Scene",
             visual: "Show one clear stickman action that makes the idea visible.",
-            shot: "medium shot",
           };
     const scenes = rawScenes.map((value, index) => {
       const scene = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
@@ -140,40 +130,28 @@ router.post("/storyboards/generate", requireAuth, async (req, res): Promise<void
             ? scene.visualDirection.slice(0, 1800)
             : localizedFallback.visual,
         seconds,
-        shotType: typeof scene.shotType === "string" ? scene.shotType.slice(0, 80) : localizedFallback.shot,
         visualMetaphor:
           typeof scene.visualMetaphor === "string" ? scene.visualMetaphor.slice(0, 300) : "",
         onScreenText:
           typeof scene.onScreenText === "string" ? scene.onScreenText.slice(0, 180) : "",
-        cameraMove:
-          typeof scene.cameraMove === "string" && scene.cameraMove.trim()
-            ? scene.cameraMove.slice(0, 160)
-            : localizedCameraMove(styleId, index, contentLanguage),
         soundCue: typeof scene.soundCue === "string" ? scene.soundCue.slice(0, 160) : "",
       };
-      return {
-        ...baseScene,
-        entrance: pickOption(scene.entrance, sceneEntrances, index === 0 ? "walk-in-left" : "already-on-stage"),
-        groupAction: pickOption(scene.groupAction, sceneGroupActions, "story-directed"),
-        exit: pickOption(scene.exit, sceneExits, "hold"),
-        transitionToNext: index === rawScenes.length - 1
-          ? "cut"
-          : pickOption(scene.transitionToNext, sceneTransitions, videoStyleProfile(styleId).defaultTransition),
-      };
+      return baseScene;
     });
+    const directedScenes = directStoryboardChoreography(scenes, styleId, contentLanguage, topic);
 
     const draft = GenerateStoryboardResponse.parse({
       title: typeof generated.title === "string" ? generated.title.slice(0, 160) : localizedFallback.title,
       script:
         typeof generated.script === "string"
           ? generated.script.slice(0, 20000)
-          : scenes.map((scene) => scene.narration).join("\n\n"),
-      hook: typeof generated.hook === "string" ? generated.hook.slice(0, 1000) : scenes[0]?.narration ?? "",
+          : directedScenes.map((scene) => scene.narration).join("\n\n"),
+      hook: typeof generated.hook === "string" ? generated.hook.slice(0, 1000) : directedScenes[0]?.narration ?? "",
       takeaway:
         typeof generated.takeaway === "string"
           ? generated.takeaway.slice(0, 1000)
-          : scenes.at(-1)?.narration ?? "",
-      scenes,
+          : directedScenes.at(-1)?.narration ?? "",
+      scenes: directedScenes,
     });
     res.json(draft);
   } catch (error) {
