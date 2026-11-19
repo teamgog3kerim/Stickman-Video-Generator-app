@@ -1090,7 +1090,31 @@ components:
         createdAt:
           type: string
           format: date-time
-      required: [id, projectId, title, topic, aspectRatio, contentLanguage, durationSeconds, fileName, byteSize, createdAt]
+        youtubePosts:
+          type: array
+          items:
+            $ref: "#/components/schemas/YouTubePostHistory"
+      required: [id, projectId, title, topic, aspectRatio, contentLanguage, durationSeconds, fileName, byteSize, createdAt, youtubePosts]
+    YouTubePostHistory:
+      type: object
+      properties:
+        channelId:
+          type: string
+        channelName:
+          type: string
+        videoUrl:
+          type: string
+          format: uri
+        publishStatus:
+          type: string
+          enum: [published]
+        privacyStatus:
+          type: string
+          enum: [private, unlisted, public]
+        publishedAt:
+          type: string
+          format: date-time
+      required: [channelId, channelName, videoUrl, publishStatus, privacyStatus, publishedAt]
     SocialSharePlatformCopy:
       type: object
       properties:

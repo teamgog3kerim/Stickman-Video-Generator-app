@@ -7,6 +7,7 @@
  */
 import type { DownloadedVideoAspectRatio } from './downloadedVideoAspectRatio';
 import type { LanguageCode } from './languageCode';
+import type { YouTubePostHistory } from './youTubePostHistory';
 
 export interface DownloadedVideo {
   id: string;
@@ -20,4 +21,5 @@ export interface DownloadedVideo {
   fileName: string;
   byteSize: number;
   createdAt: Date;
+  youtubePosts: YouTubePostHistory[];
 }

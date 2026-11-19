@@ -1,6 +1,11 @@
 import { and, eq } from "drizzle-orm";
 import type { PublishingProvider, SocialConnection } from "@workspace/db";
-import { db, renderedVideosTable, socialConnectionsTable } from "@workspace/db";
+import {
+  db,
+  renderedVideosTable,
+  socialConnectionsTable,
+  youtubePostHistoryTable,
+} from "@workspace/db";
 import type { VideoPublishInput } from "@workspace/api-zod";
 import {
   decryptSocialToken,
@@ -77,7 +82,23 @@ export async function publishSavedVideo(
   const shareText = [input.caption.trim(), input.hashtags.join(" ")].filter(Boolean).join("\n\n");
 
   if (connection.provider === "youtube") {
-    return publishToYouTube(token, input, content);
+    const result = await publishToYouTube(token, input, content);
+    if (result.status !== "published") {
+      throw new Error("YouTube has not finished publishing the video.");
+    }
+    if (!result.url) {
+      throw new Error("YouTube accepted the upload but did not return a video link.");
+    }
+    await db.insert(youtubePostHistoryTable).values({
+      userId: connection.userId,
+      videoId: video.id,
+      channelId: connection.providerAccountId,
+      channelName: connection.accountName,
+      videoUrl: result.url,
+      publishStatus: "published",
+      privacyStatus: input.privacyStatus ?? "private",
+    });
+    return result;
   }
   if (connection.provider === "tiktok") {
     return publishToTikTok(token, connection, input, content, shareText, video.durationSeconds);

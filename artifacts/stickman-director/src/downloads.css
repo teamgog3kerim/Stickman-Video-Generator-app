@@ -14,6 +14,15 @@
 .download-details-top{display:flex;justify-content:space-between;gap:10px;color:#99968c;font-size:8px;letter-spacing:.06em}
 .download-details h2{overflow:hidden;margin:9px 0 3px;color:#303c43;font:600 18px 'Space Grotesk';letter-spacing:-.03em;text-overflow:ellipsis;white-space:nowrap}
 .download-topic{overflow:hidden;margin:0;color:#858980;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.youtube-post-history{display:grid;gap:6px;margin-top:10px;padding:9px 10px;border:1px solid #e9e3d8;border-radius:7px;background:#f5f2eb}
+.youtube-post-history-title{color:#9b765c;font-size:8px;letter-spacing:.08em;text-transform:uppercase}
+.youtube-post-history>small{color:#96958c;font-size:9px}
+.youtube-post-history-list{display:grid;gap:6px}
+.youtube-post-history-item{display:flex;align-items:center;flex-wrap:wrap;gap:6px 11px;color:#8d9087;font-size:9px}
+.youtube-post-history-item a{display:inline-flex;align-items:center;gap:4px;color:#a95e44;font-weight:600;text-decoration:none}
+.youtube-post-history-item a:hover{text-decoration:underline}
+.youtube-post-status{color:#637b65}
+.youtube-post-history-item time{margin-left:auto;color:#96958c}
 .download-card-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:auto;padding-top:10px;border-top:1px solid #eeeae1;color:#9b998f;font-size:8px}
 .download-card-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .download-again{flex:none;padding:8px 10px;font-size:9px;text-decoration:none}
@@ -29,6 +38,9 @@
   .download-details-top{font-size:7px}
   .download-details h2{font-size:13px;margin-top:8px}
   .download-topic{font-size:8px}
+  .youtube-post-history{padding:7px}
+  .youtube-post-history-item{font-size:8px}
+  .youtube-post-history-item time{margin-left:0}
   .download-card-foot{gap:5px;padding-top:7px}
   .download-card-foot>.mono{display:none}
   .download-card-actions{gap:5px;flex-wrap:wrap}

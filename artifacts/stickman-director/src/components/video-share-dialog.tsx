@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Copy, Download, ExternalLink, Facebook, Film, Instagram, LoaderCircle, Sparkles, Youtube } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   getGetSocialCreatorOptionsQueryKey,
   getGetSocialPublishStatusQueryKey,
+  getListDownloadedVideosQueryKey,
   getListSocialConnectionsQueryKey,
   getListSocialProvidersQueryKey,
   useGenerateVideoShareCopy,
@@ -74,6 +76,7 @@ export function VideoShareDialog({
   notify: (message: string) => void;
 }) {
   const generate = useGenerateVideoShareCopy();
+  const queryClient = useQueryClient();
   const connectionsQuery = useListSocialConnections({
     query: {
       queryKey: getListSocialConnectionsQueryKey(),
@@ -254,6 +257,9 @@ export function VideoShareDialog({
       },
       {
         onSuccess: (result) => {
+          if (result.provider === "youtube") {
+            void queryClient.invalidateQueries({ queryKey: getListDownloadedVideosQueryKey() });
+          }
           setPublishResult({
             provider: result.provider,
             connectionId: selectedConnection.id,

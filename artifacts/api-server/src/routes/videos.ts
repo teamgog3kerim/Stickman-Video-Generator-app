@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { Router, type IRouter, type Request, type Response } from "express";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import {
   DeleteDownloadedVideoParams,
   DownloadSavedVideoParams,
@@ -12,7 +12,13 @@ import {
   PublishDownloadedVideoBody,
   PublishDownloadedVideoResponse,
 } from "@workspace/api-zod";
-import { db, projectsTable, renderedVideosTable, socialConnectionsTable } from "@workspace/db";
+import {
+  db,
+  projectsTable,
+  renderedVideosTable,
+  socialConnectionsTable,
+  youtubePostHistoryTable,
+} from "@workspace/db";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { requireAuth } from "../middlewares/auth";
 import { renderStoryboardVideo } from "../lib/videoRenderer";
@@ -72,7 +78,37 @@ router.get("/videos/downloads", async (req, res): Promise<void> => {
     .where(eq(renderedVideosTable.userId, req.authUser!.id))
     .orderBy(desc(renderedVideosTable.createdAt));
 
-  res.json(ListDownloadedVideosResponse.parse(videos));
+  const posts = videos.length
+    ? await db
+      .select({
+        videoId: youtubePostHistoryTable.videoId,
+        channelId: youtubePostHistoryTable.channelId,
+        channelName: youtubePostHistoryTable.channelName,
+        videoUrl: youtubePostHistoryTable.videoUrl,
+        publishStatus: youtubePostHistoryTable.publishStatus,
+        privacyStatus: youtubePostHistoryTable.privacyStatus,
+        publishedAt: youtubePostHistoryTable.publishedAt,
+      })
+      .from(youtubePostHistoryTable)
+      .where(and(
+        eq(youtubePostHistoryTable.userId, req.authUser!.id),
+        inArray(youtubePostHistoryTable.videoId, videos.map((video) => video.id)),
+      ))
+      .orderBy(desc(youtubePostHistoryTable.publishedAt))
+    : [];
+  const postsByVideo = new Map<string, typeof posts>();
+  for (const post of posts) {
+    const videoPosts = postsByVideo.get(post.videoId) ?? [];
+    videoPosts.push(post);
+    postsByVideo.set(post.videoId, videoPosts);
+  }
+
+  res.json(ListDownloadedVideosResponse.parse(
+    videos.map((video) => ({
+      ...video,
+      youtubePosts: postsByVideo.get(video.id) ?? [],
+    })),
+  ));
 });
 
 router.delete("/videos/downloads/:id", async (req, res): Promise<void> => {

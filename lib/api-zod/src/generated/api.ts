@@ -756,7 +756,15 @@ export const ListDownloadedVideosResponseItem = zod.object({
   "durationSeconds": zod.number().int(),
   "fileName": zod.string(),
   "byteSize": zod.number().int(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "youtubePosts": zod.array(zod.object({
+  "channelId": zod.string(),
+  "channelName": zod.string(),
+  "videoUrl": zod.string().url(),
+  "publishStatus": zod.enum(['published']),
+  "privacyStatus": zod.enum(['private', 'unlisted', 'public']),
+  "publishedAt": zod.coerce.date()
+}))
 })
 export const ListDownloadedVideosResponse = zod.array(ListDownloadedVideosResponseItem)
 

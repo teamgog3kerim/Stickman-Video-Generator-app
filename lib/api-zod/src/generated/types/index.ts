@@ -59,3 +59,6 @@ export * from './videoPublishResponseProvider';
 export * from './videoPublishResponseStatus';
 export * from './videoRenderInput';
 export * from './videoShareCopyResponse';
+export * from './youTubePostHistory';
+export * from './youTubePostHistoryPrivacyStatus';
+export * from './youTubePostHistoryPublishStatus';

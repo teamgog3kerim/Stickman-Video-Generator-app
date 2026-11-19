@@ -382,6 +382,31 @@ export const DownloadedVideoAspectRatio = {
   '9:16': '9:16',
 } as const;
 
+export type YouTubePostHistoryPublishStatus = typeof YouTubePostHistoryPublishStatus[keyof typeof YouTubePostHistoryPublishStatus];
+
+
+export const YouTubePostHistoryPublishStatus = {
+  published: 'published',
+} as const;
+
+export type YouTubePostHistoryPrivacyStatus = typeof YouTubePostHistoryPrivacyStatus[keyof typeof YouTubePostHistoryPrivacyStatus];
+
+
+export const YouTubePostHistoryPrivacyStatus = {
+  private: 'private',
+  unlisted: 'unlisted',
+  public: 'public',
+} as const;
+
+export interface YouTubePostHistory {
+  channelId: string;
+  channelName: string;
+  videoUrl: string;
+  publishStatus: YouTubePostHistoryPublishStatus;
+  privacyStatus: YouTubePostHistoryPrivacyStatus;
+  publishedAt: string;
+}
+
 export interface DownloadedVideo {
   id: string;
   /** @nullable */
@@ -394,6 +419,7 @@ export interface DownloadedVideo {
   fileName: string;
   byteSize: number;
   createdAt: string;
+  youtubePosts: YouTubePostHistory[];
 }
 
 export type SocialSharePlatformCopyPlatform = typeof SocialSharePlatformCopyPlatform[keyof typeof SocialSharePlatformCopyPlatform];
