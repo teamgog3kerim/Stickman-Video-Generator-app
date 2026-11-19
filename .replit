@@ -27,3 +27,4 @@ packages = ["ffmpeg", "imagemagick", "noto-fonts"]
 
 [userenv.shared]
 ADMIN_BOOTSTRAP_USERNAME = "teamgog3"
+SOCIAL_OAUTH_BASE_URL = "https://stickman-video-director-app.replit.app"
