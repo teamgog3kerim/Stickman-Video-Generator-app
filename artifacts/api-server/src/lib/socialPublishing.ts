@@ -231,7 +231,7 @@ async function publishToYouTube(
   const uploadResponse = await fetch(uploadUrl, {
     method: "PUT",
     headers: { "Content-Type": "video/mp4", "Content-Length": String(video.byteLength) },
-    body: video,
+    body: video as unknown as BodyInit,
     signal: AbortSignal.timeout(10 * 60_000),
   });
   if (!uploadResponse.ok) throw await providerResponseError(uploadResponse, "youtube");
@@ -321,7 +321,7 @@ async function publishToTikTok(
           "Content-Range": `bytes ${offset}-${endExclusive - 1}/${video.byteLength}`,
           "Content-Length": String(chunk.byteLength),
         },
-        body: chunk,
+        body: chunk as unknown as BodyInit,
         signal: AbortSignal.timeout(10 * 60_000),
       });
     } catch {
@@ -370,7 +370,7 @@ async function publishToFacebook(
         "Content-Type": "application/octet-stream",
         "Content-Length": String(video.byteLength),
       },
-      body: video,
+      body: video as unknown as BodyInit,
       signal: AbortSignal.timeout(10 * 60_000),
     });
   } catch {

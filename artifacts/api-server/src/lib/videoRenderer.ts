@@ -73,6 +73,17 @@ type ThreeDFrameRenderer = {
   close: () => Promise<void>;
 };
 
+let sharedChromiumPromise: Promise<Browser> | null = null;
+
+export async function closeVideoRendererBrowser(): Promise<void> {
+  const browserPromise = sharedChromiumPromise;
+  sharedChromiumPromise = null;
+  await browserPromise?.then((browser) => browser.close()).catch(() => undefined);
+}
+
+process.once("SIGTERM", () => { void closeVideoRendererBrowser(); });
+process.once("SIGINT", () => { void closeVideoRendererBrowser(); });
+
 const STYLE_PALETTES: Record<string, { paper: string; ink: string; accent: string; field: string }> = {
   A1: { paper: "#f4f1eb", ink: "#202326", accent: "#777d80", field: "#e0e1df" },
   A2: { paper: "#fbf0db", ink: "#253240", accent: "#e26949", field: "#d7e8dd" },
@@ -117,25 +128,31 @@ async function createThreeDFrameRenderer(width: number, height: number): Promise
   let browser: Browser | undefined;
   let page: Page | undefined;
   try {
-    browser = await chromium.launch({
-      headless: true,
-      executablePath,
-      timeout: 30_000,
-      args: [
-        "--no-sandbox",
-        "--disable-dev-shm-usage",
-        "--enable-webgl",
-        "--enable-unsafe-swiftshader",
-        "--use-gl=angle",
-        "--use-angle=swiftshader",
-      ],
-    });
+    if (!sharedChromiumPromise) {
+      sharedChromiumPromise = chromium.launch({
+        headless: true,
+        executablePath,
+        timeout: 30_000,
+        args: [
+          "--no-sandbox",
+          "--disable-dev-shm-usage",
+          "--enable-webgl",
+          "--enable-unsafe-swiftshader",
+          "--use-gl=angle",
+          "--use-angle=swiftshader",
+        ],
+      }).catch((error) => {
+        sharedChromiumPromise = null;
+        throw error;
+      });
+    }
+    browser = await sharedChromiumPromise;
     page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
     await page.setContent("<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>");
     const clientBundle = await readFile(join(dirname(fileURLToPath(import.meta.url)), "video-renderer-3d-client.js"), "utf8");
     await page.addScriptTag({ content: clientBundle });
     await page.evaluate(({ frameWidth, frameHeight }) => {
-      const director = (window as Window & { __stickmanDirector3d?: { initialize: (width: number, height: number) => void } }).__stickmanDirector3d;
+      const director = (globalThis as unknown as { __stickmanDirector3d?: { initialize: (width: number, height: number) => void } }).__stickmanDirector3d;
       if (!director) throw new Error("The 3D animation client did not initialize.");
       director.initialize(frameWidth, frameHeight);
     }, { frameWidth: width, frameHeight: height });
@@ -149,14 +166,14 @@ async function createThreeDFrameRenderer(width: number, height: number): Promise
   return {
     setScene: async (input) => {
       await page!.evaluate((sceneInput) => {
-        const director = (window as Window & { __stickmanDirector3d?: { setScene: (input: unknown) => void } }).__stickmanDirector3d;
+        const director = (globalThis as unknown as { __stickmanDirector3d?: { setScene: (input: unknown) => void } }).__stickmanDirector3d;
         if (!director) throw new Error("The 3D animation client is unavailable.");
         director.setScene(sceneInput);
       }, input);
     },
     renderFrame: async (path, phase, stageMotion) => {
       await page!.evaluate((frame) => {
-        const director = (window as Window & { __stickmanDirector3d?: { renderFrame: (phase: number, stage: { entranceProgress?: number; exitProgress?: number }) => void } }).__stickmanDirector3d;
+        const director = (globalThis as unknown as { __stickmanDirector3d?: { renderFrame: (phase: number, stage: { entranceProgress?: number; exitProgress?: number }) => void } }).__stickmanDirector3d;
         if (!director) throw new Error("The 3D animation client is unavailable.");
         director.renderFrame(frame.phase, frame.stageMotion);
       }, { phase, stageMotion });
@@ -164,7 +181,7 @@ async function createThreeDFrameRenderer(width: number, height: number): Promise
     },
     close: async () => {
       await page!.close().catch(() => undefined);
-      await browser!.close().catch(() => undefined);
+      if (!browser!.isConnected()) sharedChromiumPromise = null;
     },
   };
 }

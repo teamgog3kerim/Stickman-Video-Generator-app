@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import * as THREE from "three";
 
 type CharacterInput = {
@@ -190,7 +191,7 @@ function hairShape(parent: THREE.Object3D, member: CharacterInput, color: string
 function createCharacter(member: CharacterInput, index: number, count: number, input: SceneInput): CharacterRig {
   const styleId = input.styleId;
   const root = new THREE.Group();
-  const spacing = count > 1 ? Math.min(2.5, stageWidth * 0.72 / (count - 1)) : 0;
+  const spacing = count > 1 ? Math.min(2.35, stageWidth * 0.62 / (count - 1)) : 0;
   const baseX = count === 1 ? 0 : (index - (count - 1) / 2) * spacing;
   root.position.set(baseX, 0, index * 0.035);
   stage.add(root);
@@ -198,14 +199,15 @@ function createCharacter(member: CharacterInput, index: number, count: number, i
   const shirt = material(member.shirtColor, styleId, { roughness: styleId === "A7" ? 0.26 : 0.48 });
   const skin = material(member.skinTone, styleId, { roughness: 0.48 });
   const ink = material(input.palette.ink, styleId, { roughness: 0.62 });
-  const hairColor = material(index % 2 ? "#302629" : "#221f24", styleId, { roughness: 0.82 });
+  const trouserColor = new THREE.Color(member.shirtColor).multiplyScalar(0.48).getStyle();
+  const trousers = material(trouserColor, styleId, { roughness: 0.74 });
   const shoe = material("#343b40", styleId);
   const eyeWhite = material("#fffaf0", styleId, { roughness: 0.28 });
   const pupil = material("#1d2326", styleId, { roughness: 0.25 });
 
   const legs: LimbRig[] = [];
   for (const side of [-1, 1]) {
-    const leg = makeLimb(root, [side * 0.19, 0.92, 0], 0.51, 0.5, ink, ink, skin, 0.11);
+    const leg = makeLimb(root, [side * 0.19, 0.92, 0], 0.51, 0.5, trousers, trousers, skin, 0.11);
     sphere(leg.elbow!, 0.17, "#ffffff", [0.04 * side, -0.46, 0.1], styleId, [1.55, 0.56, 1.04], 0.48).material = shoe;
     legs.push(leg);
   }
@@ -216,7 +218,8 @@ function createCharacter(member: CharacterInput, index: number, count: number, i
   const body = addMesh(torso, new THREE.CapsuleGeometry(0.39, 0.72, 8, styleId === "B7" ? 7 : 24), shirt, [0, 0.1, 0]);
   body.scale.set(1.04, 1, 0.78);
   cylinder(torso, 0.19, 0.18, 0.2, member.skinTone, [0, 0.66, 0], styleId, 18);
-  box(torso, 0.51, 0.06, 0.04, input.palette.paper, [0, 0.37, 0.34], styleId, 0.45);
+  box(torso, 0.22, 0.075, 0.04, input.palette.paper, [0, 0.49, 0.33], styleId, 0.45);
+  sphere(torso, 0.035, input.palette.accent, [0, -0.06, 0.34], styleId, [1, 1, 0.42], 0.28);
 
   const arms: LimbRig[] = [];
   for (const side of [-1, 1]) {
@@ -229,17 +232,23 @@ function createCharacter(member: CharacterInput, index: number, count: number, i
   sphere(head, 0.55, member.skinTone, [0, 0, 0], styleId, [0.96, 1.02, 0.83], 0.5);
   sphere(head, 0.12, member.skinTone, [-0.5, -0.02, 0], styleId, [0.8, 1.2, 0.8]);
   sphere(head, 0.12, member.skinTone, [0.5, -0.02, 0], styleId, [0.8, 1.2, 0.8]);
-  hairShape(head, member, hairColor.color.getStyle(), styleId);
+  hairShape(head, member, index % 2 ? "#302629" : "#221f24", styleId);
   const eyes = [
-    sphere(head, 0.073, "#fffaf0", [-0.18, -0.06, 0.447], styleId, [0.82, 1.18, 0.52], 0.22),
-    sphere(head, 0.073, "#fffaf0", [0.18, -0.06, 0.447], styleId, [0.82, 1.18, 0.52], 0.22),
+    sphere(head, 0.08, "#fffaf0", [-0.18, -0.06, 0.447], styleId, [0.82, 1.18, 0.52], 0.22),
+    sphere(head, 0.08, "#fffaf0", [0.18, -0.06, 0.447], styleId, [0.82, 1.18, 0.52], 0.22),
   ];
-  sphere(head, 0.032, "#1d2326", [-0.17, -0.055, 0.49], styleId, [0.95, 1.15, 0.65], 0.18);
-  sphere(head, 0.032, "#1d2326", [0.19, -0.055, 0.49], styleId, [0.95, 1.15, 0.65], 0.18);
-  const mouth = sphere(head, 0.05, input.palette.ink, [0, -0.27, 0.47], styleId, [1.8, 0.34, 0.44], 0.4);
-  const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.12, 4, 8), ink);
-  brow.position.set(-0.18, 0.11, 0.46);
-  brow.rotation.z = 0.08;
+  for (const x of [-0.17, 0.19]) {
+    sphere(head, 0.037, "#1d2326", [x, -0.055, 0.49], styleId, [0.95, 1.15, 0.65], 0.18);
+    sphere(head, 0.012, "#ffffff", [x - 0.01, -0.035, 0.512], styleId, [1, 1, 0.55], 0.18);
+  }
+  sphere(head, 0.045, "#ffffff", [0, -0.16, 0.465], styleId, [0.72, 0.72, 0.7], 0.5).material = skin;
+  const mouth = sphere(head, 0.055, input.palette.ink, [0, -0.32, 0.45], styleId, [1.5, 0.38, 0.42], 0.4);
+  const blush = material("#db8878", styleId, { roughness: 0.75, transparent: true, opacity: 0.42 });
+  sphere(head, 0.09, "#db8878", [-0.31, -0.21, 0.4], styleId, [1.1, 0.46, 0.25], 0.75).material = blush;
+  sphere(head, 0.09, "#db8878", [0.31, -0.21, 0.4], styleId, [1.1, 0.46, 0.25], 0.75).material = blush;
+  const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.09, 4, 8), ink);
+  brow.position.set(-0.18, 0.14, 0.46);
+  brow.rotation.z = Math.PI / 2 + 0.05;
   head.add(brow);
   const brow2 = brow.clone();
   brow2.position.x = 0.18;
@@ -297,16 +306,35 @@ function addBuilding(x: number, z: number, width: number, height: number, palett
 
 function addContextEnvironment(input: SceneInput): void {
   const { context, palette, styleId } = input;
+  const cave = context === "cave";
+  const groundColor = cave ? "#66513f" : palette.field;
+  const wallTop = cave ? "#241d1b" : validColor(palette.paper, "#d9e3dd").getStyle();
+  const wallBottom = cave ? "#49372c" : validColor(palette.field, "#9caaa0").getStyle();
+  const gradientCanvas = document.createElement("canvas");
+  gradientCanvas.width = 8;
+  gradientCanvas.height = 256;
+  const gradientContext = gradientCanvas.getContext("2d")!;
+  const gradient = gradientContext.createLinearGradient(0, 0, 0, 256);
+  gradient.addColorStop(0, wallTop);
+  gradient.addColorStop(1, wallBottom);
+  gradientContext.fillStyle = gradient;
+  gradientContext.fillRect(0, 0, 8, 256);
+  const backdropTexture = new THREE.CanvasTexture(gradientCanvas);
+  backdropTexture.colorSpace = THREE.SRGBColorSpace;
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(100, 100),
-    material(palette.field, styleId, { roughness: 0.94 }),
+    material(groundColor, styleId, { roughness: 0.94 }),
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.035;
   ground.receiveShadow = true;
   stage.add(ground);
-  const back = box(stage, 40, 24, 0.15, palette.paper, [0, 9, -7], styleId, 0.92);
-  back.receiveShadow = false;
+  const back = new THREE.Mesh(
+    new THREE.PlaneGeometry(40, 24),
+    new THREE.MeshBasicMaterial({ map: backdropTexture, depthWrite: false }),
+  );
+  back.position.set(0, 8.7, -7);
+  stage.add(back);
 
   if (context === "nature" || context === "park") {
     addTree(-6, -1, 4.8, palette, styleId);
@@ -324,11 +352,38 @@ function addContextEnvironment(input: SceneInput): void {
       for (const x of [-1.25, 0, 1.25]) box(stage, 0.86, 1.2, 0.08, "#9dc8ce", [x, 0.82, -1.55], styleId, 0.2);
     }
   } else if (context === "cave") {
-    for (let i = 0; i < 15; i += 1) {
-      const x = -8 + i * 1.15;
-      const scale = 0.55 + (i % 4) * 0.16;
-      const rock = sphere(stage, 1.45, i % 2 ? "#796656" : "#5e5149", [x, 2.3 + (i % 3) * 0.6, -4.2], styleId, [scale, 0.66 + scale * 0.2, 0.42], 0.98);
-      rock.rotation.z = (i % 2 ? 1 : -1) * 0.14;
+    for (let i = 0; i < 12; i += 1) {
+      const x = -9.2 + i * 1.68;
+      const rock = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(1, 1),
+        material(i % 2 ? "#5a4638" : "#725b48", styleId, { roughness: 0.99 }),
+      );
+      const positions = rock.geometry.attributes.position as THREE.BufferAttribute;
+      for (let vertex = 0; vertex < positions.count; vertex += 1) {
+        const wave = Math.sin((vertex + 2) * (i + 3) * 1.37) * 0.12;
+        positions.setXYZ(vertex, positions.getX(vertex) * (1 + wave), positions.getY(vertex) * (1 + wave * 0.6), positions.getZ(vertex) * (1 + wave));
+      }
+      rock.geometry.computeVertexNormals();
+      rock.position.set(x, 4.5 + Math.sin(i * 1.8) * 0.38, -4.2);
+      rock.scale.set(1.35 + (i % 3) * 0.16, 0.78 + (i % 2) * 0.18, 0.72);
+      rock.rotation.z = (i % 2 ? 1 : -1) * 0.12;
+      rock.castShadow = true;
+      stage.add(rock);
+      if (i % 3 === 1) {
+        const stalactite = new THREE.Mesh(
+          new THREE.ConeGeometry(0.25, 1.1 + (i % 2) * 0.35, 7),
+          material("#584436", styleId, { roughness: 0.99 }),
+        );
+        stalactite.position.set(x + 0.28, 3.78, -3.8);
+        stalactite.rotation.z = 0.08;
+        stage.add(stalactite);
+      }
+    }
+    for (const side of [-1, 1]) {
+      const wall = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5, 1), material("#4a3a30", styleId, { roughness: 0.99 }));
+      wall.position.set(side * 8.5, 1.9, -2.6);
+      wall.scale.set(1.2, 1.8, 0.8);
+      stage.add(wall);
     }
     const torch = new THREE.PointLight(palette.accent, 2.4, 12, 1.7);
     torch.position.set(-3, 3.6, -1.6);
@@ -382,6 +437,18 @@ function addContextEnvironment(input: SceneInput): void {
       stage.add(orbit);
       sphere(stage, 0.15, i % 2 ? "#80b2c5" : "#d0a54f", [4.4 + Math.cos(i * 2.1) * 1.1, 2.25 + Math.sin(i * 2.1) * 0.72, -2.1 + Math.sin(i * 1.6)], styleId);
     }
+  } else if (context === "health") {
+    box(stage, 0.56, 2.2, 0.24, "#d65f54", [4.5, 2.4, -2], styleId);
+    box(stage, 2.2, 0.56, 0.24, "#d65f54", [4.5, 2.4, -2], styleId);
+    box(stage, 3.2, 0.18, 0.92, "#a7c2c0", [3.5, 0.85, -1.8], styleId);
+    for (const x of [2.1, 4.9]) cylinder(stage, 0.05, 0.05, 0.78, "#52646b", [x, 0.42, -1.8], styleId);
+  } else if (context === "studio") {
+    box(stage, 3.6, 0.18, 1.1, palette.accent, [0, 0.14, -2.4], styleId);
+    for (const x of [-5.2, 5.2]) {
+      cylinder(stage, 0.07, 0.07, 3.7, "#44545c", [x, 3.3, -2.6], styleId);
+      const lamp = sphere(stage, 0.45, "#f0cb83", [x, 5.15, -2.6], styleId, [0.85, 0.5, 0.85], 0.2);
+      lamp.material = new THREE.MeshStandardMaterial({ color: "#f0cb83", emissive: "#e8ad51", emissiveIntensity: 0.7 });
+    }
   }
 }
 
@@ -414,6 +481,15 @@ function styleLighting(styleId: string, palette: Palette): void {
 
 function setupScene(input: SceneInput): void {
   sceneInput = input;
+  scene.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    object.geometry.dispose();
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    materials.forEach((item) => {
+      if (item instanceof THREE.MeshStandardMaterial || item instanceof THREE.MeshBasicMaterial) item.map?.dispose();
+      item.dispose();
+    });
+  });
   scene.clear();
   stage = new THREE.Group();
   scene.add(stage);
@@ -430,8 +506,9 @@ function setupScene(input: SceneInput): void {
   characters = cast.map((member, index) => createCharacter(member, index, cast.length, input));
   const close = /close|detail|reaction/i.test(input.shotType);
   const wide = /wide|establishing|aerial/i.test(input.shotType);
-  camera.fov = wide ? 51 : close ? 37 : 44;
-  camera.position.set(input.language === "ar" ? -0.25 : 0.25, close ? 3.25 : 4.0, wide ? 14.2 : close ? 9.6 : 11.4);
+  camera.fov = wide ? 49 : close ? 37 : 42;
+  const portrait = rendererHeight > rendererWidth;
+  camera.position.set(0.12, close ? 3.25 : 4.0, portrait ? wide ? 13.8 : close ? 9.9 : 11.2 : wide ? 11.4 : close ? 8.3 : 9.4);
   camera.lookAt(0, 1.45, -0.7);
   camera.updateProjectionMatrix();
 }
@@ -462,14 +539,18 @@ function updateRig(rig: CharacterRig, action: CharacterAction, phase: number, st
   const ease = (t: number) => t * t * (3 - 2 * t);
   let stageOffset = 0;
   if (entrance !== undefined && sceneInput.entrance !== "already-on-stage") {
-    stageOffset = direction * 6.5 * (1 - ease(entrance));
+    stageOffset = sceneInput.entrance === "pop-in" ? 0 : direction * 6.5 * (1 - ease(entrance));
   } else if (exit !== undefined && sceneInput.exit !== "hold") {
     stageOffset = exitDirection * 6.5 * ease(exit);
   }
+  const popScale = entrance !== undefined && sceneInput.entrance === "pop-in"
+    ? Math.min(1.08, Math.max(0.05, ease(entrance) * 1.08))
+    : 1;
+  rig.root.scale.setScalar(popScale * 1.08);
   const coordinatedStep = sceneInput.groupAction === "walk-together" ? Math.sin(phase * TAU) * 0.26 : 0;
   rig.root.position.x = rig.baseX + stageOffset + coordinatedStep;
   rig.root.position.y = walking ? Math.abs(gait) * (action === "run" ? 0.17 : 0.075) : Math.max(0, cycle) * (energetic ? 0.16 : 0.035);
-  rig.root.rotation.y = sceneInput.language === "ar" ? Math.PI + 0.08 : 0.08;
+  rig.root.rotation.y = 0.06 + (index % 2 ? -0.1 : 0.1);
   rig.root.rotation.z = action === "run" ? -0.12 + gait * 0.055 : action === "walk" ? gait * 0.04 : cycle * 0.015;
   rig.torso.rotation.z = action === "run" ? -0.12 : action === "think" ? -0.06 : cycle * 0.018;
   rig.torso.rotation.x = action === "present" ? -0.08 : 0;
@@ -504,7 +585,7 @@ function updateRig(rig: CharacterRig, action: CharacterAction, phase: number, st
   });
   const blink = Math.sin(phase * TAU * 2.2 + index * 2) > 0.985;
   rig.eyes.forEach((eye) => { eye.scale.y = blink ? 0.15 : 1.18; });
-  rig.mouth.scale.y = action === "talk" && Math.sin(phase * TAU * 3 + index) > 0 ? 1.6 : action === "react" ? 2.1 : 0.34;
+  rig.mouth.scale.y = action === "talk" && Math.sin(phase * TAU * 3 + index) > 0 ? 0.82 : action === "react" ? 1.05 : action === "celebrate" ? 0.62 : 0.38;
 }
 
 function drawText(input: SceneInput): void {
@@ -525,11 +606,11 @@ function drawText(input: SceneInput): void {
   overlayContext.shadowOffsetY = 4;
   const title = input.title.trim().slice(0, 120);
   const titleX = input.language === "ar" ? rendererWidth - margin : margin;
-  const titleY = portrait ? 112 : 102;
+  const titleY = portrait ? 84 : 72;
   overlayContext.strokeText(title, titleX, titleY, rendererWidth - margin * 2);
   overlayContext.fillText(title, titleX, titleY, rendererWidth - margin * 2);
   if (callout.trim()) {
-    const calloutY = portrait ? rendererHeight * 0.34 : rendererHeight * 0.31;
+    const calloutY = portrait ? rendererHeight * 0.2 : rendererHeight * 0.2;
     const boxHeight = portrait ? 70 : 66;
     const boxWidth = rendererWidth - margin * 2;
     overlayContext.shadowBlur = 10;
@@ -553,6 +634,7 @@ function drawText(input: SceneInput): void {
 function initialize(width: number, height: number): void {
   rendererWidth = width;
   rendererHeight = height;
+  stageWidth = width / height > 1 ? 16 : 4.2;
   const canvas = document.createElement("canvas");
   canvas.id = "three-canvas";
   canvas.width = width;
@@ -575,20 +657,31 @@ function initialize(width: number, height: number): void {
   });
   renderer.setPixelRatio(1);
   renderer.setSize(width, height, false);
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = false;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 100);
-  camera.position.set(0, 4, 12);
+  camera.position.set(0, 4, width / height > 1 ? 12 : 13.2);
   camera.lookAt(0, 1.4, 0);
 }
 
 function renderFrame(phase: number, stageMotion: StageInput): void {
   if (!sceneInput) throw new Error("Set up the 3D scene before rendering frames.");
-  characters.forEach((rig, index) => updateRig(rig, actionForCharacter(index, sceneInput), phase, stageMotion, index));
+  characters.forEach((rig, index) => {
+    let action = actionForCharacter(index, sceneInput);
+    if (stageMotion.entranceProgress !== undefined) {
+      if (sceneInput.entrance.startsWith("run")) action = "run";
+      else if (sceneInput.entrance.startsWith("walk")) action = "walk";
+      else if (sceneInput.entrance === "pop-in") action = index === 0 ? "celebrate" : "react";
+    } else if (stageMotion.exitProgress !== undefined) {
+      if (sceneInput.exit.startsWith("run")) action = "run";
+      else if (sceneInput.exit.startsWith("walk") || sceneInput.exit === "exit-together") action = "walk";
+    }
+    updateRig(rig, action, phase, stageMotion, index);
+  });
   renderer.render(scene, camera);
   drawText(sceneInput);
 }

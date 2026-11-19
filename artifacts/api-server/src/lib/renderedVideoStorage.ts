@@ -138,7 +138,7 @@ export async function saveRenderedVideo(
       "Content-Disposition": `attachment; filename="${fileName}"`,
       "Cache-Control": "private, no-store",
     },
-    body: buffer,
+    body: buffer as unknown as BodyInit,
   });
   if (!response.ok) {
     throw new Error(`MP4 could not be saved in App Storage (${response.status}).`);

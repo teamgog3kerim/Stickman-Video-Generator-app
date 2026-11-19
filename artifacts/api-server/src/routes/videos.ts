@@ -178,7 +178,7 @@ async function streamSavedVideo(
     res.setHeader("Cache-Control", "private, no-store");
     res.status(objectResponse.status);
 
-    Readable.fromWeb(objectResponse.body as ReadableStream<Uint8Array>).on("error", (error) => {
+    Readable.fromWeb(objectResponse.body as unknown as import("node:stream/web").ReadableStream<Uint8Array>).on("error", (error) => {
       req.log.error({ err: error, videoId: video.id }, "Saved video stream failed");
       if (!res.headersSent) {
         res.status(500).end("Saved video could not be opened.");
