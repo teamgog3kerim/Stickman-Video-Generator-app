@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useIsMutating, useQueryClient } from '@tanstack/react-query';
 import { Route, Switch, Router as WouterRouter, useLocation } from 'wouter';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, Check, ChevronDown, Clapperboard, Download, Eye, FileText, Film, FolderOpen, Layers3, Lightbulb, LockKeyhole, LogOut, Menu, Mic2, Plus, Search, Settings2, Shield, Sparkles, Trash2, UserRound, WandSparkles, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, Check, ChevronDown, Clapperboard, Download, ExternalLink, Eye, FileText, Film, FolderOpen, Layers3, Lightbulb, LockKeyhole, LogOut, Menu, Mic2, Plus, Search, Settings2, Shield, Sparkles, Trash2, UserRound, WandSparkles, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { VideoShareDialog } from '@/components/video-share-dialog';
 import {
@@ -18,6 +18,7 @@ import { LanguageProvider, LanguageSwitcher, translateActive, useI18n, type Lang
 import { IdeasPage } from '@/pages/ideas-page';
 import './workspace.css';
 import './downloads.css';
+import './youtube-channels.css';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 type Style = { id: string; name: string; engine: 'model' | 'code'; image?: string; desc: string; featureTags?: string[] };
@@ -505,18 +506,39 @@ function SettingsPage({user,notify,onBack}:{user:SessionUser;notify:(s:string)=>
   };
   const status=providers.data as SocialProviderStatus[]|undefined;
   const connections=(connectionsQuery.data??[]) as SocialConnection[];
-  return <div className="settings-page fade-in"><div className="library-heading"><div><PageBack onClick={onBack} label="Back to studio"/><div className="eyebrow"><span className="eyebrow-line"/>{t('ACCOUNT & ACCESS')}</div><h1 className="display">{t('Settings')}<span className="heading-period">.</span></h1><p>{t('Your account is linked to your verified Telegram identity.')}</p></div></div>
+  const youtubeConnections=connections.filter(account=>account.provider==='youtube');
+  const otherConnections=connections.filter(account=>account.provider!=='youtube');
+  const youtubeConfigured=status?.find(provider=>provider.provider==='youtube')?.configured??false;
+  return <div className="settings-page fade-in">
+    <div className="library-heading"><div><PageBack onClick={onBack} label="Back to studio"/><div className="eyebrow"><span className="eyebrow-line"/>{t('ACCOUNT & ACCESS')}</div><h1 className="display">{t('Settings')}<span className="heading-period">.</span></h1><p>{t('Your account is linked to your verified Telegram identity.')}</p></div></div>
     <section className="settings-panel profile-panel"><div className="settings-icon"><UserRound size={20}/></div><div className="settings-panel-content"><span className="mono settings-label">{t('TELEGRAM ACCOUNT')}</span><h2>{t('Your account')}</h2><div className="profile-grid"><div><small>{t('FULL NAME')}</small><strong data-testid="text-profile-full-name">{user.fullName}</strong></div><div><small>{t('TELEGRAM ID')}</small><strong data-testid="text-profile-telegram-id">{user.telegramUserId}</strong></div><div><small>{t('TELEGRAM USERNAME')}</small><strong data-testid="text-profile-telegram-username">{user.telegramUsername ? `@${user.telegramUsername}` : t('Not set')}</strong></div><div><small>{t('ROLE')}</small><strong data-testid="text-profile-role">{t(user.role)}</strong></div></div></div></section>
     <section className="settings-panel"><div className="settings-icon"><Layers3 size={20}/></div><div className="settings-panel-content"><span className="mono settings-label">{t('LANGUAGE PREFERENCES')}</span><h2>{t('Language')}</h2><p className="settings-copy">{t('Choose an interface language and a default language for new video content. Each project can use a different content language.')}</p><div className="language-preference-grid"><label>{t('App language')}<select data-testid="select-account-locale" value={locale} disabled={savePreferences.isPending} onChange={e=>persistLanguages(e.target.value as LanguageCode,user.contentLanguage)}><option value="en">English</option><option value="am">አማርኛ</option><option value="ar">العربية</option></select></label><label>{t('Default video content language')}<select data-testid="select-default-content-language" value={user.contentLanguage} disabled={savePreferences.isPending} onChange={e=>persistLanguages(locale,e.target.value as LanguageCode)}><option value="en">English</option><option value="am">አማርኛ</option><option value="ar">العربية</option></select></label></div>{savePreferences.isPending&&<small className="language-saving">{t('Saving language preferences…')}</small>}</div></section>
     <section className="settings-panel social-panel"><div className="settings-icon"><Layers3 size={20}/></div><div className="settings-panel-content"><span className="mono settings-label">{t('PUBLISHING CONNECTIONS')}</span><h2>{t('Social accounts')}</h2><p className="settings-copy">{t('Connect YouTube, TikTok, and Facebook through their official authorization pages. Profile links remain references only. Provider developer apps and any required review must be set up before connecting.')}</p>{providers.isLoading?<div className="loading-skeleton compact-skeleton" data-testid="status-social-loading"><i/><i/></div>:providers.isError?<div className="error-panel compact-error" role="alert" data-testid="status-social-error"><p>{t('Provider status is unavailable right now.')}</p><button className="text-link" data-testid="button-retry-social" onClick={()=>providers.refetch()}>{t('Retry status')} <ArrowRight size={13}/></button></div>:<div className="provider-list">{(status??[]).map(provider=><ProviderRow key={provider.provider} provider={provider} saving={saveSocialProfile.isPending} onSave={persistSocialProfile} onConnect={startSocialConnect}/>)}</div>}
+      <YouTubeChannelSlots accounts={youtubeConnections} configured={youtubeConfigured} saving={disconnectSocial.isPending} onConnect={()=>startSocialConnect('youtube')} onDisconnect={disconnectAccount}/>
       <div className="connected-social-accounts">
-        <div className="connected-social-heading"><span className="mono">{t('AUTHORIZED ACCOUNTS')}</span><button type="button" className="text-link" onClick={()=>{connectionsQuery.refetch();providers.refetch();}}>{t('Refresh')} <ArrowRight size={12}/></button></div>
-        {connectionsQuery.isLoading?<div className="loading-skeleton compact-skeleton" data-testid="status-social-connections-loading"><i/></div>:connectionsQuery.isError?<div className="error-panel compact-error" role="alert" data-testid="status-social-connections-error"><p>{t('Connected accounts could not be loaded.')}</p><button className="text-link" onClick={()=>connectionsQuery.refetch()}>{t('Retry')} <ArrowRight size={12}/></button></div>:connections.length===0?<p className="connected-social-empty" data-testid="status-social-connections-empty">{t('No publishing accounts are connected yet.')}</p>:connections.map(account=><div className="connected-social-account" key={account.id} data-testid={`connected-social-account-${account.id}`}><div><strong>{account.accountName}</strong><span>{t(account.provider==='facebook'?'Facebook Page':account.provider==='youtube'?'YouTube':'TikTok')}{account.profileUrl&&<> · <a href={account.profileUrl} target="_blank" rel="noreferrer">{t('View profile')}</a></>}</span></div><button type="button" className="btn btn-outline" disabled={disconnectSocial.isPending} onClick={()=>disconnectAccount(account)} data-testid={`button-disconnect-social-${account.id}`}>{disconnectSocial.isPending?t('Disconnecting…'):t('Disconnect')}</button></div>)}
+        <div className="connected-social-heading"><span className="mono">{t('OTHER AUTHORIZED ACCOUNTS')}</span><button type="button" className="text-link" onClick={()=>{connectionsQuery.refetch();providers.refetch();}}>{t('Refresh')} <ArrowRight size={12}/></button></div>
+        {connectionsQuery.isLoading?<div className="loading-skeleton compact-skeleton" data-testid="status-social-connections-loading"><i/></div>:connectionsQuery.isError?<div className="error-panel compact-error" role="alert" data-testid="status-social-connections-error"><p>{t('Connected accounts could not be loaded.')}</p><button className="text-link" onClick={()=>connectionsQuery.refetch()}>{t('Retry')} <ArrowRight size={12}/></button></div>:otherConnections.length===0?<p className="connected-social-empty" data-testid="status-social-connections-empty">{t('No other publishing accounts are connected yet.')}</p>:otherConnections.map(account=><div className="connected-social-account" key={account.id} data-testid={`connected-social-account-${account.id}`}><div><strong>{account.accountName}</strong><span>{t(account.provider==='facebook'?'Facebook Page':'TikTok')}{account.profileUrl&&<> · <a href={account.profileUrl} target="_blank" rel="noreferrer">{t('View profile')}</a></>}</span></div><button type="button" className="btn btn-outline" disabled={disconnectSocial.isPending} onClick={()=>disconnectAccount(account)} data-testid={`button-disconnect-social-${account.id}`}>{disconnectSocial.isPending?t('Disconnecting…'):t('Disconnect')}</button></div>)}
         <small className="connected-social-note">{t('Disconnect removes this account from the app. Provider revocation is requested where supported; remove the app in provider settings if access remains.')}</small>
       </div>
     </div></section>
   </div>;
 }
+
+function YouTubeChannelSlots({accounts,configured,saving,onConnect,onDisconnect}:{accounts:SocialConnection[];configured:boolean;saving:boolean;onConnect:()=>void;onDisconnect:(account:SocialConnection)=>void}) {
+  const t=translateActive;
+  const slots=Array.from({length:4},(_,index)=>accounts[index]??null);
+  return <section className="youtube-channel-slots" data-testid="youtube-channel-slots" aria-label={t('YouTube channel slots')}>
+    <div className="youtube-slots-heading"><div><span className="mono">{t('YOUTUBE CHANNELS')}</span><p>{t('Authorize up to four channels. Profile URLs are recorded from Google and do not grant upload access by themselves.')}</p></div><strong data-testid="text-youtube-channel-count">{Math.min(accounts.length,4)} / 4</strong></div>
+    <div className="youtube-slot-grid">{slots.map((account,index)=><article className={`youtube-channel-slot ${account?'connected':''}`} key={account?.id??`youtube-slot-${index}`} data-testid={`youtube-channel-slot-${index+1}`}>
+      <span className="youtube-slot-number mono">0{index+1}</span>
+      {account?<div className="youtube-slot-info"><strong>{account.accountName}</strong>{account.profileUrl?<a href={account.profileUrl} target="_blank" rel="noreferrer">{t('View channel')} <ExternalLink size={11}/></a>:<small>{t('Channel URL unavailable')}</small>}</div>:<div className="youtube-slot-info"><strong>{t('Open channel slot')}</strong><small>{t('Connect a Google account to add its YouTube channel.')}</small></div>}
+      {account?<button type="button" className="btn btn-outline youtube-slot-action" disabled={saving} onClick={()=>onDisconnect(account)} data-testid={`button-disconnect-youtube-slot-${index+1}`}>{saving?t('Disconnecting…'):t('Disconnect')}</button>:<button type="button" className="btn btn-outline youtube-slot-action" disabled={!configured||saving||accounts.length>=4} onClick={onConnect} data-testid={`button-connect-youtube-slot-${index+1}`}>{t('Connect channel')} <ArrowRight size={12}/></button>}
+    </article>)}</div>
+    {!configured&&<small className="youtube-slots-note">{t('Google OAuth setup is required before a channel can connect.')}</small>}
+    {accounts.length>4&&<><small className="youtube-slots-note">{t('You have more than four previously connected YouTube channels. Disconnect channels until four or fewer remain before posting.')}</small>{accounts.slice(4).map(account=><div className="youtube-overflow-account" key={account.id} data-testid={`youtube-channel-overflow-${account.id}`}><div><strong>{account.accountName}</strong>{account.profileUrl&&<a href={account.profileUrl} target="_blank" rel="noreferrer">{t('View channel')} <ExternalLink size={11}/></a>}</div><button type="button" className="btn btn-outline" disabled={saving} onClick={()=>onDisconnect(account)}>{saving?t('Disconnecting…'):t('Disconnect')}</button></div>)}</>}
+  </section>;
+}
+
 function ProviderRow({provider,saving,onSave,onConnect}:{provider:SocialProviderStatus;saving:boolean;onSave:(provider:Exclude<SocialProviderStatus['provider'],'facebook'>,profileUrl:string|null)=>void;onConnect:(provider:'youtube'|'tiktok'|'facebook')=>void}) {
   const t=translateActive;
   const [profileUrl,setProfileUrl]=useState(provider.profileUrl??'');
@@ -524,8 +546,8 @@ function ProviderRow({provider,saving,onSave,onConnect}:{provider:SocialProvider
   const normalized=profileUrl.trim();
   const saved=provider.profileUrl??'';
   const changed=normalized!==saved;
-  const connectProvider=provider.provider==='instagram'?null:provider.provider;
-  const profileProvider=provider.provider==='facebook'?null:provider.provider;
+  const connectProvider=provider.provider==='instagram'||provider.provider==='youtube'?null:provider.provider;
+  const profileProvider=provider.provider==='facebook'||provider.provider==='youtube'?null:provider.provider;
   return <div className="provider-row" data-testid={`status-provider-${provider.provider}`}>
     <div className={`provider-mark ${provider.provider}`}>{provider.label.slice(0,1)}</div>
     <div className="provider-info"><strong>{provider.label}</strong><span data-testid={`text-provider-state-${provider.provider}`}>{provider.connected?provider.accountName??t('Connected'):provider.profileUrl?t('Profile link saved'):t(provider.note||'Setup required — provider app not configured')}</span></div>

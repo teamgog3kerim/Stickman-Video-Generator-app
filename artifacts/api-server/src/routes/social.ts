@@ -30,6 +30,7 @@ import {
 import { getTikTokCreatorOptions, getTikTokPublishStatus } from "../lib/socialPublishing";
 
 const router: IRouter = Router();
+const MAX_YOUTUBE_CHANNELS = 4;
 
 type ProfileProvider = "youtube" | "instagram" | "tiktok";
 type Provider = "youtube" | "instagram" | "tiktok" | "facebook";
@@ -151,6 +152,29 @@ router.get("/social/oauth/:provider/callback", async (req, res): Promise<void> =
       throw new Error("The provider did not return any authorized publishing accounts.");
     }
     await db.transaction(async (tx) => {
+      if (provider === "youtube") {
+        await tx
+          .select({ id: usersTable.id })
+          .from(usersTable)
+          .where(eq(usersTable.id, stateRecord.userId))
+          .for("update");
+        const existing = await tx
+          .select({ providerAccountId: socialConnectionsTable.providerAccountId })
+          .from(socialConnectionsTable)
+          .where(and(
+            eq(socialConnectionsTable.userId, stateRecord.userId),
+            eq(socialConnectionsTable.provider, "youtube"),
+          ));
+        const existingIds = new Set(existing.map((account) => account.providerAccountId));
+        const newIds = new Set(
+          accounts
+            .map((account) => account.providerAccountId)
+            .filter((accountId) => !existingIds.has(accountId)),
+        );
+        if (existingIds.size + newIds.size > MAX_YOUTUBE_CHANNELS) {
+          throw new Error("You can connect up to four YouTube channels. Disconnect one before adding another.");
+        }
+      }
       for (const account of accounts) {
         await tx
           .insert(socialConnectionsTable)
@@ -249,7 +273,8 @@ router.get("/social/providers", async (req, res): Promise<void> => {
       accountName: socialConnectionsTable.accountName,
     })
     .from(socialConnectionsTable)
-    .where(eq(socialConnectionsTable.userId, req.authUser!.id));
+    .where(eq(socialConnectionsTable.userId, req.authUser!.id))
+    .orderBy(socialConnectionsTable.createdAt, socialConnectionsTable.id);
   const namesFor = (provider: Exclude<Provider, "instagram">) =>
     connections.filter((account) => account.provider === provider).map((account) => account.accountName);
 

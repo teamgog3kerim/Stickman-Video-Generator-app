@@ -391,13 +391,18 @@ export function VideoShareDialog({
                   )}
                   {platform !== "instagram" && (
                     <div className="share-account-choice">
-                      <label className="share-field">{t("Post to account")}
+                      <label className="share-field">{t(platform === "youtube" ? "Post to YouTube channel" : "Post to account")}
                         {platformConnections.length ? (
                           <select value={selectedConnection?.id ?? ""} onChange={(event) => setConnectionId(event.target.value)} data-testid="select-publish-account">
                             {platformConnections.map((account) => <option key={account.id} value={account.id}>{account.accountName}</option>)}
                           </select>
                         ) : <span className="share-no-account">{t("No authorized account connected.")}</span>}
                       </label>
+                      {platform === "youtube" && selectedConnection?.profileUrl && (
+                        <a className="share-selected-channel" href={selectedConnection.profileUrl} target="_blank" rel="noreferrer" data-testid="link-selected-youtube-channel">
+                          {t("Open selected YouTube channel")} <ExternalLink size={12}/>
+                        </a>
+                      )}
                       {!selectedConnection && configuredStatus?.configured && (
                         <button type="button" className="text-link" onClick={() => window.location.assign("/settings")}>{t("Connect an account in Settings")} <ExternalLink size={12}/></button>
                       )}

@@ -1,0 +1,61 @@
+.youtube-overflow-account {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 7px;
+  padding: 9px;
+  border: 1px solid #e2d7c8;
+  border-radius: 6px;
+  background: #fffaf1;
+}
+
+.youtube-overflow-account > div {
+  min-width: 0;
+}
+
+.youtube-overflow-account strong,
+.youtube-overflow-account a {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.youtube-overflow-account strong {
+  color: #46514f;
+  font-size: 9px;
+}
+
+.youtube-overflow-account a {
+  margin-top: 3px;
+  color: #a95e44;
+  font-size: 8px;
+  text-decoration: none;
+}
+
+.youtube-overflow-account .btn {
+  min-height: 30px;
+  padding: 0 9px;
+  font-size: 8px;
+}
+
+.share-selected-channel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: -4px;
+  color: #a95e44;
+  font-size: 8px;
+  text-decoration: none;
+}
+
+@media (max-width: 680px) {
+  .youtube-overflow-account {
+    align-items: flex-start;
+  }
+
+  .youtube-overflow-account .btn {
+    flex: none;
+  }
+}

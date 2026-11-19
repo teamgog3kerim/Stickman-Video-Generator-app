@@ -175,7 +175,7 @@ export function buildProviderAuthorizationUrl(
     params.set("scope", oauthScopes.youtube.join(" "));
     params.set("access_type", "offline");
     params.set("include_granted_scopes", "true");
-    params.set("prompt", "consent");
+    params.set("prompt", "select_account consent");
     return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
   }
   if (provider === "tiktok") {

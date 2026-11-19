@@ -75,6 +75,46 @@ type ThreeDFrameRenderer = {
 
 let sharedChromiumPromise: Promise<Browser> | null = null;
 
+function launchSharedChromium(): Promise<Browser> {
+  const browserPromise = chromium.launch({
+    headless: true,
+    executablePath: chromiumExecutablePath(),
+    timeout: 30_000,
+    args: [
+      "--no-sandbox",
+      "--disable-dev-shm-usage",
+      "--enable-webgl",
+      "--enable-unsafe-swiftshader",
+      "--use-gl=angle",
+      "--use-angle=swiftshader",
+    ],
+  });
+  sharedChromiumPromise = browserPromise;
+  void browserPromise.then((browser) => {
+    browser.once("disconnected", () => {
+      if (sharedChromiumPromise === browserPromise) sharedChromiumPromise = null;
+    });
+  }).catch(() => {
+    if (sharedChromiumPromise === browserPromise) sharedChromiumPromise = null;
+  });
+  return browserPromise;
+}
+
+async function acquireSharedChromium(): Promise<{ browser: Browser; promise: Promise<Browser> }> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const promise = sharedChromiumPromise ?? launchSharedChromium();
+    try {
+      const browser = await promise;
+      if (browser.isConnected()) return { browser, promise };
+      if (sharedChromiumPromise === promise) sharedChromiumPromise = null;
+    } catch (error) {
+      if (sharedChromiumPromise === promise) sharedChromiumPromise = null;
+      if (attempt === 1) throw error;
+    }
+  }
+  throw new Error("Headless Chromium disconnected while starting.");
+}
+
 export async function closeVideoRendererBrowser(): Promise<void> {
   const browserPromise = sharedChromiumPromise;
   sharedChromiumPromise = null;
@@ -123,30 +163,18 @@ function chromiumExecutablePath(): string {
   }
 }
 
-async function createThreeDFrameRenderer(width: number, height: number): Promise<ThreeDFrameRenderer> {
-  const executablePath = chromiumExecutablePath();
+async function createThreeDFrameRenderer(
+  width: number,
+  height: number,
+  retryAfterDisconnect = true,
+): Promise<ThreeDFrameRenderer> {
   let browser: Browser | undefined;
+  let browserPromise: Promise<Browser> | undefined;
   let page: Page | undefined;
   try {
-    if (!sharedChromiumPromise) {
-      sharedChromiumPromise = chromium.launch({
-        headless: true,
-        executablePath,
-        timeout: 30_000,
-        args: [
-          "--no-sandbox",
-          "--disable-dev-shm-usage",
-          "--enable-webgl",
-          "--enable-unsafe-swiftshader",
-          "--use-gl=angle",
-          "--use-angle=swiftshader",
-        ],
-      }).catch((error) => {
-        sharedChromiumPromise = null;
-        throw error;
-      });
-    }
-    browser = await sharedChromiumPromise;
+    const acquired = await acquireSharedChromium();
+    browser = acquired.browser;
+    browserPromise = acquired.promise;
     page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
     await page.setContent("<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>");
     const clientBundle = await readFile(join(dirname(fileURLToPath(import.meta.url)), "video-renderer-3d-client.js"), "utf8");
@@ -158,7 +186,10 @@ async function createThreeDFrameRenderer(width: number, height: number): Promise
     }, { frameWidth: width, frameHeight: height });
   } catch (error) {
     await page?.close().catch(() => undefined);
-    await browser?.close().catch(() => undefined);
+    if (browser && !browser.isConnected() && browserPromise && sharedChromiumPromise === browserPromise) {
+      sharedChromiumPromise = null;
+      if (retryAfterDisconnect) return createThreeDFrameRenderer(width, height, false);
+    }
     throw new Error(`The 3D video renderer could not start: ${error instanceof Error ? error.message : "headless Chromium is unavailable."}`);
   }
   if (!browser || !page) throw new Error("The 3D video renderer could not start.");
@@ -181,7 +212,9 @@ async function createThreeDFrameRenderer(width: number, height: number): Promise
     },
     close: async () => {
       await page!.close().catch(() => undefined);
-      if (!browser!.isConnected()) sharedChromiumPromise = null;
+      if (!browser!.isConnected() && sharedChromiumPromise === browserPromise) {
+        sharedChromiumPromise = null;
+      }
     },
   };
 }
