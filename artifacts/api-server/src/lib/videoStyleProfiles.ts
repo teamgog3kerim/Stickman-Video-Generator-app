@@ -263,8 +263,31 @@ export const VIDEO_STYLE_PROFILES: Record<string, VideoStyleProfile> = {
 
 export const MULTI_CHARACTER_STYLE_IDS = new Set(Object.keys(VIDEO_STYLE_PROFILES));
 
+export function baseVideoStyleId(styleId: string): string {
+  return styleId.replace(/-2d$/i, "");
+}
+
+export function isTwoDVideoStyle(styleId: string): boolean {
+  return /-2d$/i.test(styleId);
+}
+
+export function supportsMultiCharacterStyle(styleId: string): boolean {
+  return MULTI_CHARACTER_STYLE_IDS.has(baseVideoStyleId(styleId));
+}
+
 export function videoStyleProfile(styleId: string): VideoStyleProfile {
-  return VIDEO_STYLE_PROFILES[styleId] ?? VIDEO_STYLE_PROFILES.A2!;
+  return VIDEO_STYLE_PROFILES[baseVideoStyleId(styleId)] ?? VIDEO_STYLE_PROFILES.A2!;
+}
+
+export function videoStylePrompt(styleId: string): string {
+  const prompt = videoStyleProfile(styleId).prompt;
+  if (!isTwoDVideoStyle(styleId)) return prompt;
+  return `${prompt
+    .replace(/\b3D\b/gi, "2D illustrated")
+    .replace(/\bdimensional\b/gi, "layered drawn")
+    .replace(/\bsculpted\b/gi, "expressively drawn")
+    .replace(/\bmaterials?\b/gi, "paper texture")
+    .replace(/\bgeometry\b/gi, "clean outlines")} Render as frame-by-frame 2D cartoon illustration with crisp contours, expressive character acting, and visible motion in every scene.`;
 }
 
 export function localizedCameraMove(styleId: string, index: number, language: "en" | "am" | "ar"): string {

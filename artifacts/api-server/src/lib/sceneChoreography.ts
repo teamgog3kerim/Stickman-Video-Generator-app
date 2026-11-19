@@ -1,6 +1,6 @@
 import {
-  MULTI_CHARACTER_STYLE_IDS,
   localizedCameraMove,
+  supportsMultiCharacterStyle,
   videoStyleProfile,
   type SceneTransition,
 } from "./videoStyleProfiles";
@@ -251,7 +251,7 @@ function directOne(
   const newSetting = index === 0 || locationChangesIn || containsAny(beat.text, CUES.settingShift);
   const intro = newSetting || beat.reveal;
   const movement = beat.urgent;
-  const ensemble = MULTI_CHARACTER_STYLE_IDS.has(styleId);
+  const ensemble = supportsMultiCharacterStyle(styleId);
 
   const entrance = beat.reveal
     ? "pop-in"

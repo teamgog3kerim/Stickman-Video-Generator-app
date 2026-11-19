@@ -8,7 +8,9 @@ import { batchProcess } from "@workspace/integrations-openai-ai-server/batch";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { buildVoiceoverSubtitles } from "./videoSubtitles";
 import {
-  MULTI_CHARACTER_STYLE_IDS,
+  baseVideoStyleId,
+  isTwoDVideoStyle,
+  supportsMultiCharacterStyle,
   videoStyleProfile,
   type SceneContext,
 } from "./videoStyleProfiles";
@@ -285,8 +287,9 @@ function contextForScene(scene: RenderScene, topic: string, styleId: string): Sc
     return null;
   };
   const sceneText = `${scene.title} ${scene.narration} ${scene.visualDirection} ${scene.visualMetaphor ?? ""}`;
-  if (styleId === "A8") return "classroom";
-  if (styleId === "B9") return "city";
+  const baseStyleId = baseVideoStyleId(styleId);
+  if (baseStyleId === "A8") return "classroom";
+  if (baseStyleId === "B9") return "city";
   return classify(sceneText) ?? classify(topic) ?? videoStyleProfile(styleId).defaultContext;
 }
 
@@ -296,7 +299,7 @@ const CINEMATIC_BACKGROUND_FILES: Partial<Record<SceneContext, readonly string[]
 };
 
 async function photoBackgroundForScene(scene: RenderScene, index: number, input: RenderInput): Promise<string | undefined> {
-  if (input.styleId !== "B10") return undefined;
+  if (baseVideoStyleId(input.styleId) !== "B10") return undefined;
   const files = CINEMATIC_BACKGROUND_FILES[contextForScene(scene, input.topic, input.styleId)];
   if (!files?.length) return undefined;
   const filename = files[index % files.length]!;
@@ -609,9 +612,10 @@ function createSceneSvg(scene: RenderScene, index: number, input: RenderInput, p
   const portrait = input.aspectRatio === "9:16";
   const width = portrait ? 720 : 1280;
   const height = portrait ? 1280 : 720;
-  const palette = STYLE_PALETTES[input.styleId] ?? STYLE_PALETTES.A2!;
+  const baseStyleId = baseVideoStyleId(input.styleId);
+  const palette = STYLE_PALETTES[baseStyleId] ?? STYLE_PALETTES.A2!;
   const profile = videoStyleProfile(input.styleId);
-  const cartoonSeries = MULTI_CHARACTER_STYLE_IDS.has(input.styleId);
+  const cartoonSeries = supportsMultiCharacterStyle(input.styleId);
   const scale = portrait ? 1 : 0.72;
   const titleLines = wrapText(scene.title.trim() || input.title, portrait ? 21 : 34, 2);
   const calloutLines = wrapText(scene.onScreenText || scene.visualMetaphor || "", portrait ? 29 : 54, 1);
@@ -684,7 +688,7 @@ function createSceneSvg(scene: RenderScene, index: number, input: RenderInput, p
     ? `<g transform="translate(${width / 2} ${calloutY - 10}) scale(${calloutScale}) translate(${-width / 2} ${-(calloutY - 10)})"><rect x="${portrait ? 54 : 85}" y="${calloutY - 44}" width="${width - (portrait ? 108 : 170)}" height="64" rx="${profile.treatment === "minimal" ? 5 : cartoonSeries ? 15 : 20}" fill="${palette.paper}" opacity=".94" stroke="${palette.ink}" stroke-width="${profile.treatment === "minimal" ? 2 : 3}"/><text x="${Math.round(width / 2)}" y="${calloutY}" text-anchor="middle" ${input.contentLanguage === "ar" ? 'direction="rtl" unicode-bidi="plaintext"' : ""} fill="${palette.ink}" font-family="${languageFont(input.contentLanguage)}, sans-serif" font-size="${portrait ? 23 : 25}" font-weight="${profile.treatment === "reaction" || profile.treatment === "meme" ? 900 : cartoonSeries ? 850 : 700}" paint-order="stroke" stroke="${palette.paper}" stroke-width="${profile.treatment === "reaction" || profile.treatment === "meme" ? 4 : 2}">${escapeXml(calloutLines[0])}</text></g>`
     : "";
   const environment = photoBackground ? "" : sceneEnvironment(context, palette, index, width, height, input.contentLanguage);
-  const treatmentOverlay = styleTreatmentOverlay(input.styleId, palette, width, height, index, phase);
+  const treatmentOverlay = styleTreatmentOverlay(baseStyleId, palette, width, height, index, phase);
   const sceneProp = context === "technology"
     ? `<rect x="-37" y="-48" width="74" height="96" rx="13" fill="${palette.accent}" opacity=".88"/><rect x="-27" y="-37" width="54" height="69" rx="5" fill="${palette.paper}"/><circle cx="0" cy="39" r="4" fill="${palette.paper}"/>`
     : context === "finance"
@@ -699,7 +703,7 @@ function createSceneSvg(scene: RenderScene, index: number, input: RenderInput, p
               ? `<circle cx="0" cy="0" r="30" fill="${palette.paper}" stroke="${palette.accent}" stroke-width="7"/><ellipse cx="0" cy="0" rx="48" ry="16" fill="none" stroke="${palette.ink}" stroke-width="4" transform="rotate(-28)"/><circle cx="31" cy="-21" r="7" fill="${palette.accent}"/>`
                : `<rect x="-38" y="-38" width="76" height="76" rx="21" fill="${palette.accent}" opacity=".88"/><path d="M-18 0 H18 M0 -18 V18" stroke="${palette.paper}" stroke-width="7" stroke-linecap="round"/>`;
   const cartoonCast = cartoonSeries ? castForRender(input) : [];
-  const cartoonScale = (input.styleId === "B10" ? portrait ? .94 : .9 : portrait ? .91 : .82)
+  const cartoonScale = (baseStyleId === "B10" ? portrait ? .94 : .9 : portrait ? .91 : .82)
     * (cartoonCast.length > 3 ? .82 : 1);
   const cartoonCharacters = cartoonSeries
     ? cartoonCast.map((member, characterIndex) => {
@@ -852,10 +856,17 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
   const height = input.aspectRatio === "9:16" ? 1280 : 720;
   const basePath = join(directory, "silent.mp4");
   const outputPath = join(directory, "final.mp4");
+  const twoDRenderer = isTwoDVideoStyle(input.styleId);
+  let photoBackgrounds: (string | undefined)[] = [];
   let frameRenderer: ThreeDFrameRenderer | undefined;
 
   try {
     const totalDuration = input.scenes.reduce((total, scene) => total + scene.seconds, 0);
+    if (twoDRenderer) {
+      photoBackgrounds = await Promise.all(
+        input.scenes.map((scene, index) => photoBackgroundForScene(scene, index, input)),
+      );
+    }
     const voiceoverPaths: string[] = [];
     const voiceoverSpeeds: number[] = [];
     const spokenDurations: number[] = [];
@@ -902,7 +913,7 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
       );
     }
 
-    frameRenderer = await createThreeDFrameRenderer(width, height);
+    if (!twoDRenderer) frameRenderer = await createThreeDFrameRenderer(width, height);
     const sceneFrameCounts = input.scenes.map((scene) => Math.max(1, Math.round(scene.seconds * FPS)));
     const totalFrames = sceneFrameCounts.reduce((total, frames) => total + frames, 0);
     type SegmentKind = "entrance" | "idle" | "exit" | "hold";
@@ -920,7 +931,8 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
     ): Promise<SegmentPlan> => {
       const sampleCount = kind === "idle" ? POSE_FRAMES : frameCount;
       for (let frame = 0; frame < sampleCount; frame += 1) {
-        const path = join(directory, `scene-${sceneIndex}-${kind}-${String(frame).padStart(2, "0")}.png`);
+        const frameNumber = String(frame).padStart(2, "0");
+        const path = join(directory, `scene-${sceneIndex}-${kind}-${frameNumber}.${twoDRenderer ? "svg" : "png"}`);
         const progress = sampleCount <= 1 ? 1 : frame / (sampleCount - 1);
         const stageMotion: StageMotion = kind === "entrance"
           ? { entranceProgress: progress }
@@ -930,9 +942,19 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
               ? { exitProgress: 1 }
             : {};
         const phase = kind === "idle" ? frame / POSE_FRAMES : kind === "hold" ? 0 : frame / sampleCount;
-        await frameRenderer!.renderFrame(path, phase, stageMotion);
+        if (twoDRenderer) {
+          await writeFile(path, createSceneSvg(scene, sceneIndex, input, phase, stageMotion, photoBackgrounds[sceneIndex]));
+        } else {
+          await frameRenderer!.renderFrame(path, phase, stageMotion);
+        }
       }
       const pattern = join(directory, `scene-${sceneIndex}-${kind}-%02d.png`);
+      if (twoDRenderer) {
+        const svgPaths = Array.from({ length: sampleCount }, (_unused, frame) =>
+          join(directory, `scene-${sceneIndex}-${kind}-${String(frame).padStart(2, "0")}.svg`),
+        );
+        await run("convert", [...svgPaths, "-resize", `${width}x${height}!`, pattern]);
+      }
       const segment: SegmentPlan = {
         pattern,
         frames: frameCount,
@@ -958,8 +980,8 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
       const transition = index < input.scenes.length - 1
         ? scene.transitionToNext ?? videoStyleProfile(input.styleId).defaultTransition
         : "cut";
-      const palette = STYLE_PALETTES[input.styleId] ?? STYLE_PALETTES.A2!;
-      await frameRenderer.setScene({
+      const palette = STYLE_PALETTES[baseVideoStyleId(input.styleId)] ?? STYLE_PALETTES.A2!;
+      if (frameRenderer) await frameRenderer.setScene({
         styleId: input.styleId,
         context: contextForScene(scene, input.topic, input.styleId),
         palette,
