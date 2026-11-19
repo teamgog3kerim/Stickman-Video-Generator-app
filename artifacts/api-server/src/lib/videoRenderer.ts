@@ -6,6 +6,11 @@ import { fileURLToPath } from "node:url";
 import { textToSpeech } from "@workspace/integrations-openai-ai-server/audio";
 import { batchProcess } from "@workspace/integrations-openai-ai-server/batch";
 import { buildVoiceoverSubtitles } from "./videoSubtitles";
+import {
+  MULTI_CHARACTER_STYLE_IDS,
+  videoStyleProfile,
+  type SceneContext,
+} from "./videoStyleProfiles";
 
 type RenderScene = {
   id: string;
@@ -47,7 +52,7 @@ type RenderInput = {
 };
 
 const STYLE_PALETTES: Record<string, { paper: string; ink: string; accent: string; field: string }> = {
-  A1: { paper: "#f4efe4", ink: "#263239", accent: "#df7655", field: "#dfe8df" },
+  A1: { paper: "#f4f1eb", ink: "#202326", accent: "#777d80", field: "#e0e1df" },
   A2: { paper: "#fbf0db", ink: "#253240", accent: "#e26949", field: "#d7e8dd" },
   A3: { paper: "#e7d4b4", ink: "#3d342a", accent: "#b96740", field: "#c6b28e" },
   A4: { paper: "#f4eadb", ink: "#35423e", accent: "#cc7d56", field: "#e3dfc8" },
@@ -68,14 +73,12 @@ const STYLE_PALETTES: Record<string, { paper: string; ink: string; accent: strin
   B9: { paper: "#d8edf1", ink: "#3d4c4d", accent: "#e66f52", field: "#b5c9bd" },
   B10: { paper: "#fff0d4", ink: "#20292d", accent: "#ec994d", field: "#4e7477" },
 };
-const CARTOON_STYLE_IDS = new Set(["A8", "A9", "A10", "B8", "B9", "B10"]);
 const FPS = 24;
 const POSE_FRAMES = 24;
 const MOVEMENT_FRAMES = 8;
 const TRANSITION_FRAMES = 8;
 const TRANSITION_SECONDS = TRANSITION_FRAMES / FPS;
 
-type SceneContext = "nature" | "finance" | "technology" | "science" | "health" | "learning" | "food" | "city" | "cave" | "classroom" | "mall" | "home" | "office" | "park" | "studio";
 type StickmanAction = "walk" | "run" | "wave" | "think" | "celebrate" | "lift" | "present";
 
 function escapeXml(value: string): string {
@@ -146,7 +149,7 @@ function contextForScene(scene: RenderScene, topic: string, styleId: string): Sc
   const sceneText = `${scene.title} ${scene.narration} ${scene.visualDirection} ${scene.visualMetaphor ?? ""}`;
   if (styleId === "A8") return "classroom";
   if (styleId === "B9") return "city";
-  return classify(sceneText) ?? classify(topic) ?? (styleId === "A9" ? "home" : styleId === "B8" ? "park" : styleId === "B10" ? "city" : "studio");
+  return classify(sceneText) ?? classify(topic) ?? videoStyleProfile(styleId).defaultContext;
 }
 
 const CINEMATIC_BACKGROUND_FILES: Partial<Record<SceneContext, readonly string[]>> = {
@@ -230,6 +233,65 @@ function sceneEnvironment(
   }
 }
 
+function styleTreatmentOverlay(
+  styleId: string,
+  palette: (typeof STYLE_PALETTES)[string],
+  width: number,
+  height: number,
+  index: number,
+  phase: number,
+): string {
+  const treatment = videoStyleProfile(styleId).treatment;
+  const ink = palette.ink;
+  const accent = palette.accent;
+  const corner = `<path d="M34 104V34h70 M${width - 34} 104V34h-70 M34 ${height - 104}v70h70 M${width - 34} ${height - 104}v70h-70" fill="none" stroke="${ink}" stroke-width="3" opacity=".22"/>`;
+
+  switch (treatment) {
+    case "ink":
+      return `<path d="M0 ${height * .13 + index % 3 * 8}h${width * .22} M${width * .78} ${height * .86 - index % 3 * 8}h${width * .22}" stroke="${ink}" stroke-width="3" opacity=".14"/><path d="M${width * .08} ${height * .22}l36 -20 M${width * .91} ${height * .75}l32 -18" stroke="${ink}" stroke-width="2" opacity=".22"/>${corner}`;
+    case "pop":
+      return `<g fill="${accent}" opacity=".18"><circle cx="${width * .12}" cy="${height * .25}" r="26"/><circle cx="${width * .89}" cy="${height * .68}" r="18"/><circle cx="${width * .82}" cy="${height * .18}" r="11"/></g><path d="M${width * .13} ${height * .32}l22 -8 m-18 26 18 -2 M${width * .86} ${height * .76}l22 8" stroke="${ink}" stroke-width="4" opacity=".18"/>`;
+    case "prehistoric":
+      return `<circle cx="${width * .82}" cy="${height * .28}" r="${Math.min(width, height) * .26}" fill="${accent}" opacity=".11"/><path d="M0 ${height * .16}q${width * .2} 38 ${width * .38} 0 M${width * .64} ${height * .82}q${width * .16} -24 ${width * .36} 0" fill="none" stroke="${ink}" stroke-width="8" opacity=".13"/>`;
+    case "cozy":
+      return `<rect width="${width}" height="${height}" fill="#efb872" opacity=".055"/><circle cx="${width * .84}" cy="${height * .2}" r="${Math.min(width, height) * .23}" fill="#ffd99a" opacity=".17"/>${corner}`;
+    case "parchment":
+      return `<rect x="25" y="25" width="${width - 50}" height="${height - 50}" rx="3" fill="none" stroke="${ink}" stroke-width="3" opacity=".22"/><path d="M45 58h${width * .18} M${width * .82} ${height - 58}h${width * .13}" stroke="${accent}" stroke-width="7" opacity=".34"/>${corner}`;
+    case "noir":
+      return `<defs><radialGradient id="noir-vignette"><stop offset=".35" stop-color="#090e14" stop-opacity="0"/><stop offset="1" stop-color="#090e14" stop-opacity=".42"/></radialGradient><linearGradient id="noir-beam" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${accent}" stop-opacity=".13"/><stop offset="1" stop-color="${accent}" stop-opacity="0"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#noir-vignette)"/><path d="M${width * .72} 0H${width}V${height * .76}Z" fill="url(#noir-beam)"/>`;
+    case "rubber": {
+      const bounce = Math.sin(phase * Math.PI * 2) * 9;
+      return `<path d="M${width * .11} ${height * .72 + bounce}h-35 m${width * .12} 18h-22 M${width * .88} ${height * .3 - bounce}h35 m-20 18h22" stroke="${accent}" stroke-width="7" stroke-linecap="round" opacity=".28"/>`;
+    }
+    case "classroom":
+      return `<path d="M${width * .05} ${height * .18}q24 -16 47 0t47 0 M${width * .77} ${height * .86}q22 -17 44 0t44 0" fill="none" stroke="${palette.paper}" stroke-width="5" stroke-linecap="round" opacity=".28"/>`;
+    case "everyday":
+      return `<circle cx="${width * .08}" cy="${height * .76}" r="52" fill="${palette.field}" opacity=".16"/><circle cx="${width * .93}" cy="${height * .25}" r="35" fill="${accent}" opacity=".14"/>${corner}`;
+    case "reaction":
+      return `<g stroke="${accent}" stroke-width="7" stroke-linecap="round" opacity=".24"><path d="M${width * .5} 44v40 M${width * .5 - 28} 56l-18 -28 M${width * .5 + 28} 56l18 -28 M${width * .5 - 48} 86l-31 -14 M${width * .5 + 48} 86l31 -14"/></g>`;
+    case "minimal":
+      return `<path d="M${width * .08} ${height * .84}H${width * .92} M${width * .08} ${height * .84 - 10}v20 M${width * .92} ${height * .84 - 10}v20" stroke="${ink}" stroke-width="2" opacity=".16"/>${corner}`;
+    case "hand-drawn":
+      return `<path d="M${width * .07} ${height * .16}q32 -18 64 1t64 0 M${width * .73} ${height * .88}q26 -18 52 1t52 0" fill="none" stroke="${accent}" stroke-width="6" stroke-linecap="round" stroke-dasharray="2 12" opacity=".28"/>`;
+    case "crt":
+      return `<defs><pattern id="scanlines" width="8" height="7" patternUnits="userSpaceOnUse"><path d="M0 1H8" stroke="${ink}" stroke-width="1.5" opacity=".24"/></pattern></defs><rect width="${width}" height="${height}" fill="url(#scanlines)" opacity=".38"/><rect x="20" y="20" width="${width - 40}" height="${height - 40}" rx="36" fill="none" stroke="${palette.paper}" stroke-width="9" opacity=".35"/>`;
+    case "thriller":
+      return `<rect width="${width}" height="${Math.round(height * .055)}" fill="#11161b" opacity=".76"/><rect y="${Math.round(height * .945)}" width="${width}" height="${Math.round(height * .055)}" fill="#11161b" opacity=".76"/><path d="M0 ${height * .18}H${width * .14} M${width * .86} ${height * .82}H${width}" stroke="${accent}" stroke-width="5" opacity=".58"/>`;
+    case "infographic":
+      return `<g fill="${accent}" opacity=".3"><circle cx="${width * .12}" cy="${height * .82}" r="6"/><circle cx="${width * .16}" cy="${height * .82}" r="6"/><circle cx="${width * .2}" cy="${height * .82}" r="6"/></g><path d="M${width * .08} ${height * .78}H${width * .29}V${height * .7}H${width * .39}" fill="none" stroke="${accent}" stroke-width="4" stroke-dasharray="8 9" opacity=".38"/>`;
+    case "meme":
+      return `<path d="M${width * .15} ${height * .33}l33 -20 m-18 47 41 -5 M${width * .84} ${height * .65}l33 18 m-47 -2 30 30" stroke="${accent}" stroke-width="9" stroke-linecap="round" opacity=".32"/><circle cx="${width * .13}" cy="${height * .33}" r="8" fill="${palette.paper}"/>`;
+    case "pixel":
+      return `<g fill="${accent}" opacity=".2"><rect x="${width * .08}" y="${height * .18}" width="22" height="22"/><rect x="${width * .12}" y="${height * .18 + 22}" width="22" height="22"/><rect x="${width * .86}" y="${height * .78}" width="22" height="22"/><rect x="${width * .82}" y="${height * .78 - 22}" width="22" height="22"/></g>`;
+    case "storybook":
+      return `<rect x="22" y="22" width="${width - 44}" height="${height - 44}" rx="28" fill="none" stroke="${accent}" stroke-width="5" opacity=".28"/><path d="M55 76q24 -26 48 0t48 0 M${width - 150} ${height - 60}q24 -26 48 0t48 0" fill="none" stroke="${ink}" stroke-width="4" opacity=".24"/>`;
+    case "street":
+      return `<path d="M${width * .06} ${height * .9}H${width * .94} M${width * .1} ${height * .9}l26 -20 M${width * .9} ${height * .9}l-26 -20" stroke="${accent}" stroke-width="5" opacity=".34"/><rect x="${width * .045}" y="${height * .11}" width="${width * .91}" height="${height * .76}" rx="12" fill="none" stroke="${palette.paper}" stroke-width="4" opacity=".24"/>`;
+    case "cinematic":
+      return `<rect width="${width}" height="${height * .035}" fill="#101719" opacity=".38"/><rect y="${height * .965}" width="${width}" height="${height * .035}" fill="#101719" opacity=".38"/>`;
+  }
+}
+
 function languageFont(language: RenderInput["contentLanguage"]): string {
   if (language === "am") return "Noto Sans Ethiopic";
   if (language === "ar") return "Noto Naskh Arabic";
@@ -249,6 +311,8 @@ function cartoonCharacter(
   member: RenderCastMember,
   offsetX = 0,
   popScale = 1,
+  motionStrength = 1,
+  rubberMotion = false,
 ): string {
   const shirt = safeHex(member.shirtColor, ["#e9784f", "#4b84ae", "#6d9b78"][characterIndex % 3]!);
   const skin = safeHex(member.skinTone, ["#ffd65f", "#fff5e8", "#efbd91"][characterIndex % 3]!);
@@ -259,8 +323,8 @@ function cartoonCharacter(
   const hairColor = adjustHex(shirt, -.62);
   const characterId = member.id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32) || `cast-${characterIndex}`;
   const cycle = Math.sin(phase * Math.PI * 2 + characterIndex * 1.7);
-  const bounce = action === "react" || action === "celebrate" ? Math.max(0, cycle) * 11 : action === "run" ? Math.abs(cycle) * 7 : cycle * 2;
-  const swing = cycle * (action === "run" ? 30 : 19);
+  const bounce = (action === "react" || action === "celebrate" ? Math.max(0, cycle) * 11 : action === "run" ? Math.abs(cycle) * 7 : cycle * 2) * motionStrength;
+  const swing = cycle * (action === "run" ? 30 : 19) * motionStrength;
   const leftArm = action === "react" || action === "celebrate"
     ? { elbowX: -38, elbowY: -46 - Math.abs(cycle) * 8, handX: -51, handY: -83 - Math.abs(cycle) * 8 }
     : action === "think" || action === "listen"
@@ -309,9 +373,10 @@ function cartoonCharacter(
   const motionMarks = action === "run" || action === "react"
     ? `<path d="M-71 -31h-20 M-72 -13h-15 M70 -28h20" stroke="${palette.accent}" stroke-width="5" stroke-linecap="round" opacity=".82"/>`
     : "";
-  const bodyLean = action === "run" ? -5 + cycle * 2 : action === "walk" ? cycle * 2 : action === "react" ? cycle * 1.5 : 0;
+  const bodyLean = action === "run" ? -5 + cycle * 2 * motionStrength : action === "walk" ? cycle * 2 * motionStrength : action === "react" ? cycle * 1.5 * motionStrength : 0;
+  const squash = rubberMotion ? Math.sin(phase * Math.PI * 4 + characterIndex) * .07 : 0;
 
-  return `<g transform="translate(${x + offsetX} ${groundY - bounce}) rotate(${bodyLean} 0 -8) scale(${scale * popScale})">
+  return `<g transform="translate(${x + offsetX} ${groundY - bounce}) rotate(${bodyLean} 0 -8) scale(${scale * popScale * (1 + squash)} ${scale * popScale * (1 - squash * .55)})">
     <defs>
       <linearGradient id="shirt-${characterId}" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${shirtLight}"/><stop offset=".58" stop-color="${shirt}"/><stop offset="1" stop-color="${shirtShade}"/></linearGradient>
       <radialGradient id="skin-${characterId}" cx=".28" cy=".22" r=".9"><stop stop-color="${skinLight}"/><stop offset=".72" stop-color="${skin}"/><stop offset="1" stop-color="${skinShade}"/></radialGradient>
@@ -387,12 +452,28 @@ function groupActionForCharacter(scene: RenderScene, primaryAction: StickmanActi
   }
 }
 
+function groupActionForSingleCharacter(scene: RenderScene, primaryAction: StickmanAction): StickmanAction {
+  switch (scene.groupAction) {
+    case "walk-together":
+      return "walk";
+    case "point-together":
+      return "present";
+    case "celebrate-together":
+      return "celebrate";
+    case "talk-and-react":
+      return "present";
+    default:
+      return primaryAction;
+  }
+}
+
 function createSceneSvg(scene: RenderScene, index: number, input: RenderInput, phase = 0, stageMotion: StageMotion = {}, photoBackground?: string): string {
   const portrait = input.aspectRatio === "9:16";
   const width = portrait ? 720 : 1280;
   const height = portrait ? 1280 : 720;
   const palette = STYLE_PALETTES[input.styleId] ?? STYLE_PALETTES.A2!;
-  const cartoonSeries = CARTOON_STYLE_IDS.has(input.styleId);
+  const profile = videoStyleProfile(input.styleId);
+  const cartoonSeries = MULTI_CHARACTER_STYLE_IDS.has(input.styleId);
   const scale = portrait ? 1 : 0.72;
   const titleLines = wrapText(scene.title.trim() || input.title, portrait ? 21 : 34, 2);
   const calloutLines = wrapText(scene.onScreenText || scene.visualMetaphor || "", portrait ? 29 : 54, 1);
@@ -421,35 +502,37 @@ function createSceneSvg(scene: RenderScene, index: number, input: RenderInput, p
   const entryPopScale = entrance === "pop-in" && stageMotion.entranceProgress !== undefined
     ? Math.max(.06, ease(entranceProgress))
     : 1;
-  const stageMoveAction: CartoonAction | null = stageMotion.entranceProgress !== undefined
+  const stageMoveAction: StickmanAction | null = stageMotion.entranceProgress !== undefined
     ? entrance.startsWith("run") ? "run" : entrance.startsWith("walk") ? "walk" : null
     : stageMotion.exitProgress !== undefined
       ? exit.startsWith("run") ? "run" : exit.startsWith("walk") || exit === "exit-together" ? "walk" : null
       : null;
+  const soloAction = groupActionForSingleCharacter(scene, action);
+  const motionAction = stageMoveAction ?? soloAction;
   const orbit = index % 2 === 0 ? -1 : 1;
-  const motion = Math.sin(phase * Math.PI * 2);
-  const walkingAction = action === "walk" || action === "run";
-  const bodyBob = action === "run" ? Math.abs(motion) * 14 : walkingAction ? Math.abs(motion) * 7 : motion * 3;
-  const armSwing = motion * (action === "run" ? 34 : 22);
-  const legSwing = motion * (action === "run" ? 38 : 25);
+  const motion = Math.sin(phase * Math.PI * 2) * profile.motionStrength;
+  const walkingAction = motionAction === "walk" || motionAction === "run";
+  const bodyBob = motionAction === "run" ? Math.abs(motion) * 14 : walkingAction ? Math.abs(motion) * 7 : motion * 3;
+  const armSwing = motion * (motionAction === "run" ? 34 : 22);
+  const legSwing = motion * (motionAction === "run" ? 38 : 25);
   const propRotation = motion * 8;
   const sunRadius = (portrait ? 80 : 62) + motion * 4;
-  const leftArm = action === "celebrate" || action === "lift"
+  const leftArm = motionAction === "celebrate" || motionAction === "lift"
     ? { elbowX: -52, elbowY: -48 - Math.abs(motion) * 8, handX: -42, handY: -112 - Math.abs(motion) * 8 }
-    : action === "think"
+    : motionAction === "think"
       ? { elbowX: -55, elbowY: -42, handX: -22, handY: -87 }
-      : action === "wave"
+      : motionAction === "wave"
         ? { elbowX: -46, elbowY: 18, handX: -61, handY: 65 }
-        : action === "run" || action === "walk"
+        : motionAction === "run" || motionAction === "walk"
           ? { elbowX: -38 - armSwing * .35, elbowY: -18, handX: -18 - armSwing, handY: 28 }
           : { elbowX: -61, elbowY: -24, handX: -109, handY: 7 };
-  const rightArm = action === "celebrate" || action === "lift"
+  const rightArm = motionAction === "celebrate" || motionAction === "lift"
     ? { elbowX: 52, elbowY: -48 - Math.abs(motion) * 8, handX: 42, handY: -112 - Math.abs(motion) * 8 }
-    : action === "think"
+    : motionAction === "think"
       ? { elbowX: 39, elbowY: -48, handX: 21, handY: -103 }
-      : action === "wave"
+      : motionAction === "wave"
         ? { elbowX: 50, elbowY: -48, handX: 59 + motion * 8, handY: -123 + Math.abs(motion) * 7 }
-        : action === "run" || action === "walk"
+        : motionAction === "run" || motionAction === "walk"
           ? { elbowX: 38 + armSwing * .35, elbowY: -20, handX: 18 + armSwing, handY: 26 }
           : { elbowX: 62, elbowY: -22, handX: 112, handY: -4 };
   const leftLeg = walkingAction
@@ -458,11 +541,12 @@ function createSceneSvg(scene: RenderScene, index: number, input: RenderInput, p
   const rightLeg = walkingAction
     ? { kneeX: 18 + legSwing * .55, kneeY: 125 - Math.max(0, -motion) * 15, footX: 31 + legSwing, footY: 168 - Math.max(0, -motion) * 25 }
     : { kneeX: 23, kneeY: 124, footX: 53, footY: 168 };
-  const calloutScale = cartoonSeries ? 1 + Math.sin(phase * Math.PI * 2) * 0.035 : 1;
+  const calloutScale = 1 + Math.sin(phase * Math.PI * 2) * profile.textPulse;
   const callout = calloutLines[0]
-    ? `<g transform="translate(${width / 2} ${calloutY - 10}) scale(${calloutScale}) translate(${-width / 2} ${-(calloutY - 10)})"><rect x="${portrait ? 54 : 85}" y="${calloutY - 44}" width="${width - (portrait ? 108 : 170)}" height="64" rx="${cartoonSeries ? 15 : 20}" fill="${palette.paper}" opacity=".94" ${cartoonSeries ? `stroke="${palette.ink}" stroke-width="4"` : ""}/><text x="${Math.round(width / 2)}" y="${calloutY}" text-anchor="middle" ${input.contentLanguage === "ar" ? 'direction="rtl" unicode-bidi="plaintext"' : ""} fill="${palette.ink}" font-family="${languageFont(input.contentLanguage)}, sans-serif" font-size="${portrait ? 23 : 25}" font-weight="${cartoonSeries ? 900 : 600}" paint-order="stroke" stroke="${palette.paper}" stroke-width="${cartoonSeries ? 2 : 0}">${escapeXml(calloutLines[0])}</text></g>`
+    ? `<g transform="translate(${width / 2} ${calloutY - 10}) scale(${calloutScale}) translate(${-width / 2} ${-(calloutY - 10)})"><rect x="${portrait ? 54 : 85}" y="${calloutY - 44}" width="${width - (portrait ? 108 : 170)}" height="64" rx="${profile.treatment === "minimal" ? 5 : cartoonSeries ? 15 : 20}" fill="${palette.paper}" opacity=".94" stroke="${palette.ink}" stroke-width="${profile.treatment === "minimal" ? 2 : 3}"/><text x="${Math.round(width / 2)}" y="${calloutY}" text-anchor="middle" ${input.contentLanguage === "ar" ? 'direction="rtl" unicode-bidi="plaintext"' : ""} fill="${palette.ink}" font-family="${languageFont(input.contentLanguage)}, sans-serif" font-size="${portrait ? 23 : 25}" font-weight="${profile.treatment === "reaction" || profile.treatment === "meme" ? 900 : cartoonSeries ? 850 : 700}" paint-order="stroke" stroke="${palette.paper}" stroke-width="${profile.treatment === "reaction" || profile.treatment === "meme" ? 4 : 2}">${escapeXml(calloutLines[0])}</text></g>`
     : "";
   const environment = photoBackground ? "" : sceneEnvironment(context, palette, index, width, height, input.contentLanguage);
+  const treatmentOverlay = styleTreatmentOverlay(input.styleId, palette, width, height, index, phase);
   const sceneProp = context === "technology"
     ? `<rect x="-37" y="-48" width="74" height="96" rx="13" fill="${palette.accent}" opacity=".88"/><rect x="-27" y="-37" width="54" height="69" rx="5" fill="${palette.paper}"/><circle cx="0" cy="39" r="4" fill="${palette.paper}"/>`
     : context === "finance"
@@ -477,9 +561,8 @@ function createSceneSvg(scene: RenderScene, index: number, input: RenderInput, p
               ? `<circle cx="0" cy="0" r="30" fill="${palette.paper}" stroke="${palette.accent}" stroke-width="7"/><ellipse cx="0" cy="0" rx="48" ry="16" fill="none" stroke="${palette.ink}" stroke-width="4" transform="rotate(-28)"/><circle cx="31" cy="-21" r="7" fill="${palette.accent}"/>`
                : `<rect x="-38" y="-38" width="76" height="76" rx="21" fill="${palette.accent}" opacity=".88"/><path d="M-18 0 H18 M0 -18 V18" stroke="${palette.paper}" stroke-width="7" stroke-linecap="round"/>`;
   const cartoonCast = cartoonSeries ? castForRender(input) : [];
-  const cartoonScale = input.styleId === "B10"
-    ? (portrait ? .94 : .9) * (cartoonCast.length > 3 ? .82 : 1)
-    : portrait ? .87 : .72;
+  const cartoonScale = (input.styleId === "B10" ? portrait ? .94 : .9 : portrait ? .91 : .82)
+    * (cartoonCast.length > 3 ? .82 : 1);
   const cartoonCharacters = cartoonSeries
     ? cartoonCast.map((member, characterIndex) => {
         const margin = width * (portrait ? .17 : .18);
@@ -502,9 +585,11 @@ function createSceneSvg(scene: RenderScene, index: number, input: RenderInput, p
           member,
           stageOffset,
           entryPopScale,
+          profile.motionStrength,
+          profile.treatment === "rubber",
         );
       }).join("")
-    : `<g transform="translate(${stickX} ${stickY + bodyBob}) scale(${scale})">
+    : `<g transform="translate(${stickX + stageOffset} ${stickY + bodyBob}) rotate(${motionAction === "run" ? -4 + motion * 1.4 : motionAction === "walk" ? motion * 1.1 : 0} 0 0) scale(${scale * entryPopScale * (1 + (profile.treatment === "rubber" ? Math.sin(phase * Math.PI * 4) * .09 : 0))} ${scale * entryPopScale * (1 - (profile.treatment === "rubber" ? Math.sin(phase * Math.PI * 4) * .055 : 0))})">
     <ellipse cx="0" cy="190" rx="120" ry="22" fill="${palette.ink}" opacity=".12"/>
     <circle cx="0" cy="-95" r="49" fill="${palette.paper}" stroke="${palette.ink}" stroke-width="9"/>
     <path d="M0 -45 L0 83 M0 -5 L${leftArm.elbowX * orbit} ${leftArm.elbowY} L${leftArm.handX * orbit} ${leftArm.handY} M0 -5 L${rightArm.elbowX * orbit} ${rightArm.elbowY} L${rightArm.handX * orbit} ${rightArm.handY} M0 82 L${leftLeg.kneeX * orbit} ${leftLeg.kneeY} L${leftLeg.footX * orbit} ${leftLeg.footY} M0 82 L${rightLeg.kneeX * orbit} ${rightLeg.kneeY} L${rightLeg.footX * orbit} ${rightLeg.footY}" fill="none" stroke="${palette.ink}" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
@@ -528,6 +613,7 @@ function createSceneSvg(scene: RenderScene, index: number, input: RenderInput, p
   </defs>
   ${photoLayer}
   ${environment}
+  ${treatmentOverlay}
   ${textRows(titleLines, textX, titleY, titleSize, titleFill, 800, input, textAnchor, titleOutline)}
   ${callout}
   ${cartoonCharacters}
@@ -571,6 +657,37 @@ function safeFilename(title: string): string {
 
 function escapeFilterPath(path: string): string {
   return path.replaceAll("\\", "\\\\").replaceAll(":", "\\:").replaceAll("'", "\\'");
+}
+
+function cameraIntentFromText(value: string): {
+  recognized: boolean;
+  pushIn: boolean;
+  pullBack: boolean;
+  steady: boolean;
+  panLeft: boolean;
+  panRight: boolean;
+  tiltUp: boolean;
+  tiltDown: boolean;
+} {
+  const text = value.toLocaleLowerCase();
+  const has = (terms: string[]) => terms.some((term) => text.includes(term));
+  const pushIn = has(["push", "zoom in", "dolly in", "close in", "approach", "ቅርብ", "አቅርብ", "ወደ ፊት", "تقريب", "اقتراب", "تكبير", "للداخل"]);
+  const pullBack = has(["pull", "zoom out", "dolly out", "reveal", "back away", "ራቅ", "ወደ ኋላ", "تراجع", "ابتعاد", "للخارج"]);
+  const panLeft = has(["pan left", "move left", "truck left", "left", "ግራ", "يسار"]);
+  const panRight = has(["pan right", "move right", "truck right", "right", "ቀኝ", "يمين"]);
+  const tiltUp = has(["tilt up", "move up", "rise", "upward", "ወደ ላይ", "ላይ", "للأعلى", "لأعلى"]);
+  const tiltDown = has(["tilt down", "move down", "lower", "downward", "ወደ ታች", "ታች", "للأسفل", "لأسفل"]);
+  const steady = has(["steady", "locked", "static", "hold", "ቋሚ", "የተረጋጋ", "ثابت", "مستقر"]);
+  return {
+    recognized: pushIn || pullBack || panLeft || panRight || tiltUp || tiltDown || steady,
+    pushIn,
+    pullBack,
+    steady,
+    panLeft,
+    panRight,
+    tiltUp,
+    tiltDown,
+  };
 }
 
 async function mediaDuration(path: string): Promise<number> {
@@ -695,18 +812,17 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
 
     for (const [index, scene] of input.scenes.entries()) {
       const frameCount = sceneFrameCounts[index]!;
-      const cartoonSeries = CARTOON_STYLE_IDS.has(input.styleId);
       const entrance = scene.entrance ?? (index === 0 ? "walk-in-left" : "already-on-stage");
       const exit = scene.exit ?? "hold";
-      const entranceFrames = cartoonSeries && entrance !== "already-on-stage"
+      const entranceFrames = entrance !== "already-on-stage"
         ? Math.min(MOVEMENT_FRAMES, Math.max(1, Math.floor(frameCount / 3)))
         : 0;
-      const exitFrames = cartoonSeries && exit !== "hold"
+      const exitFrames = exit !== "hold"
         ? Math.min(MOVEMENT_FRAMES, Math.max(1, Math.floor(frameCount / 3)))
         : 0;
       const idleFrames = Math.max(0, frameCount - entranceFrames - exitFrames);
       const transition = index < input.scenes.length - 1
-        ? scene.transitionToNext ?? (cartoonSeries ? "match-left" : "cut")
+        ? scene.transitionToNext ?? videoStyleProfile(input.styleId).defaultTransition
         : "cut";
       const segments: SegmentPlan[] = [];
       if (entranceFrames > 0) segments.push(await renderSegment(scene, index, "entrance", entranceFrames));
@@ -735,19 +851,37 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
       }
       const scene = input.scenes[sceneIndex]!;
       const frames = plan.frames + (plan.transition === "cut" ? 0 : TRANSITION_FRAMES);
-      const cameraMove = (scene.cameraMove ?? "").toLowerCase();
-      const zoomOut = /pull|back|zoom out|reveal/.test(cameraMove)
-        || (!/push|zoom in/.test(cameraMove) && sceneIndex % 2 === 1);
-      const zoom = zoomOut
-        ? `1.12-0.12*on/${frames}`
-        : `1+0.12*on/${frames}`;
-      const x = /pan left|move left/.test(cameraMove)
+      const profile = videoStyleProfile(input.styleId);
+      const requestedCamera = cameraIntentFromText(scene.cameraMove ?? "");
+      const cameraIntent = requestedCamera.recognized
+        ? requestedCamera
+        : cameraIntentFromText(profile.cameraMoves[sceneIndex % profile.cameraMoves.length]!);
+      const shotType = (scene.shotType ?? "").toLocaleLowerCase();
+      const closeShot = /close|detail|reaction|ቅርብ|ዝርዝር|የምላሽ ቀረጻ|قريبة|تفصيل|رد فعل/.test(shotType);
+      const wideShot = /wide|establishing|aerial|ሰፊ|አጠቃላይ|ከላይ|واسعة|تأسيسية|جوية/.test(shotType);
+      const shotScale = closeShot ? 1.3 : wideShot ? .72 : 1;
+      const zoomStrength = cameraIntent.steady ? 0 : profile.cameraStrength * shotScale;
+      const zoomOut = cameraIntent.pullBack || (!cameraIntent.pushIn && sceneIndex % 2 === 1);
+      const zoom = zoomStrength === 0
+        ? "1"
+        : zoomOut
+          ? `${(1 + zoomStrength).toFixed(4)}-${zoomStrength.toFixed(4)}*on/${frames}`
+          : `1+${zoomStrength.toFixed(4)}*on/${frames}`;
+      const x = cameraIntent.panLeft
         ? `(iw-iw/zoom)*(1-on/${frames})`
-        : /pan right|move right/.test(cameraMove)
+        : cameraIntent.panRight
           ? `(iw-iw/zoom)*on/${frames}`
           : "iw/2-(iw/zoom/2)";
+      const y = cameraIntent.tiltUp
+        ? `(ih-ih/zoom)*(1-on/${frames})`
+        : cameraIntent.tiltDown
+          ? `(ih-ih/zoom)*on/${frames}`
+          : "ih/2-(ih/zoom/2)";
+      const pixelFilter = profile.pixelScale
+        ? `scale=${Math.max(1, Math.round(width / profile.pixelScale))}:${Math.max(1, Math.round(height / profile.pixelScale))}:flags=neighbor,scale=${width}:${height}:flags=neighbor,`
+        : "";
       const sceneLabel = `video_${sceneIndex}`;
-      filters.push(`[${sourceLabel}]zoompan=z='${zoom}':x='${x}':y='ih/2-(ih/zoom/2)':d=1:s=${width}x${height}:fps=${FPS},trim=end_frame=${frames},setpts=N/(${FPS}*TB),fps=${FPS},format=yuv420p,setsar=1,settb=AVTB[${sceneLabel}]`);
+      filters.push(`[${sourceLabel}]zoompan=z='${zoom}':x='${x}':y='${y}':d=1:s=${width}x${height}:fps=${FPS},${pixelFilter}trim=end_frame=${frames},setpts=N/(${FPS}*TB),fps=${FPS},format=yuv420p,setsar=1,settb=AVTB[${sceneLabel}]`);
       sceneLabels.push(`[${sceneLabel}]`);
     }
 
