@@ -13,6 +13,7 @@ import {
 } from "@workspace/api-zod";
 import { db, projectsTable } from "@workspace/db";
 import { requireAuth } from "../middlewares/auth";
+import { directStoryboardChoreography } from "../lib/sceneChoreography";
 
 const router: IRouter = Router();
 
@@ -38,6 +39,12 @@ router.post("/projects", async (req, res): Promise<void> => {
     .insert(projectsTable)
     .values({
       ...parsed.data,
+      scenes: directStoryboardChoreography(
+        parsed.data.scenes,
+        parsed.data.styleId,
+        parsed.data.contentLanguage,
+        parsed.data.topic,
+      ),
       userId: req.authUser!.id,
     })
     .returning();
@@ -54,7 +61,16 @@ router.put("/projects/:id", async (req, res): Promise<void> => {
 
   const [project] = await db
     .update(projectsTable)
-    .set({ ...body.data, approvedAt: null })
+    .set({
+      ...body.data,
+      scenes: directStoryboardChoreography(
+        body.data.scenes,
+        body.data.styleId,
+        body.data.contentLanguage,
+        body.data.topic,
+      ),
+      approvedAt: null,
+    })
     .where(
       and(
         eq(projectsTable.id, params.data.id),

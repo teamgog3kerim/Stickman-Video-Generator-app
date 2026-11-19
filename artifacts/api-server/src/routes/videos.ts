@@ -14,6 +14,7 @@ import { db, projectsTable, renderedVideosTable } from "@workspace/db";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { requireAuth } from "../middlewares/auth";
 import { renderStoryboardVideo } from "../lib/videoRenderer";
+import { directStoryboardChoreography } from "../lib/sceneChoreography";
 import { languageInstruction } from "../lib/language";
 import {
   openRenderedVideoObject,
@@ -375,6 +376,12 @@ router.post("/videos/render", async (req, res): Promise<void> => {
   }
 
   try {
+    const directedScenes = directStoryboardChoreography(
+      project.scenes,
+      project.styleId,
+      project.contentLanguage,
+      project.topic,
+    );
     const rendered = await renderStoryboardVideo({
       title: project.title,
       topic: project.topic,
@@ -383,7 +390,7 @@ router.post("/videos/render", async (req, res): Promise<void> => {
       voiceover: project.voiceover,
       subtitles: project.subtitles,
       contentLanguage: project.contentLanguage,
-      scenes: project.scenes,
+      scenes: directedScenes,
       cartoonCast: project.cartoonCast,
     });
     const videoId = randomUUID();
