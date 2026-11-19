@@ -1,10 +1,11 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { textToSpeech } from "@workspace/integrations-openai-ai-server/audio";
 import { batchProcess } from "@workspace/integrations-openai-ai-server/batch";
+import { chromium, type Browser, type Page } from "playwright-core";
 import { buildVoiceoverSubtitles } from "./videoSubtitles";
 import {
   MULTI_CHARACTER_STYLE_IDS,
@@ -51,6 +52,27 @@ type RenderInput = {
   cartoonCast?: RenderCastMember[];
 };
 
+type ThreeDSceneInput = {
+  styleId: string;
+  context: string;
+  palette: { paper: string; ink: string; accent: string; field: string };
+  characters: RenderCastMember[];
+  action: StickmanAction;
+  groupAction: string;
+  entrance: string;
+  exit: string;
+  shotType: string;
+  title: string;
+  onScreenText: string;
+  visualMetaphor: string;
+  language: RenderInput["contentLanguage"];
+};
+type ThreeDFrameRenderer = {
+  setScene: (input: ThreeDSceneInput) => Promise<void>;
+  renderFrame: (path: string, phase: number, stageMotion: StageMotion) => Promise<void>;
+  close: () => Promise<void>;
+};
+
 const STYLE_PALETTES: Record<string, { paper: string; ink: string; accent: string; field: string }> = {
   A1: { paper: "#f4f1eb", ink: "#202326", accent: "#777d80", field: "#e0e1df" },
   A2: { paper: "#fbf0db", ink: "#253240", accent: "#e26949", field: "#d7e8dd" },
@@ -80,6 +102,72 @@ const TRANSITION_FRAMES = 8;
 const TRANSITION_SECONDS = TRANSITION_FRAMES / FPS;
 
 type StickmanAction = "walk" | "run" | "wave" | "think" | "celebrate" | "lift" | "present";
+
+function chromiumExecutablePath(): string {
+  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
+  try {
+    return execFileSync("which", ["chromium"], { encoding: "utf8" }).trim();
+  } catch {
+    return "/repl/tools/bin/chromium";
+  }
+}
+
+async function createThreeDFrameRenderer(width: number, height: number): Promise<ThreeDFrameRenderer> {
+  const executablePath = chromiumExecutablePath();
+  let browser: Browser | undefined;
+  let page: Page | undefined;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      executablePath,
+      timeout: 30_000,
+      args: [
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--enable-webgl",
+        "--enable-unsafe-swiftshader",
+        "--use-gl=angle",
+        "--use-angle=swiftshader",
+      ],
+    });
+    page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+    await page.setContent("<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>");
+    const clientBundle = await readFile(join(dirname(fileURLToPath(import.meta.url)), "video-renderer-3d-client.js"), "utf8");
+    await page.addScriptTag({ content: clientBundle });
+    await page.evaluate(({ frameWidth, frameHeight }) => {
+      const director = (window as Window & { __stickmanDirector3d?: { initialize: (width: number, height: number) => void } }).__stickmanDirector3d;
+      if (!director) throw new Error("The 3D animation client did not initialize.");
+      director.initialize(frameWidth, frameHeight);
+    }, { frameWidth: width, frameHeight: height });
+  } catch (error) {
+    await page?.close().catch(() => undefined);
+    await browser?.close().catch(() => undefined);
+    throw new Error(`The 3D video renderer could not start: ${error instanceof Error ? error.message : "headless Chromium is unavailable."}`);
+  }
+  if (!browser || !page) throw new Error("The 3D video renderer could not start.");
+
+  return {
+    setScene: async (input) => {
+      await page!.evaluate((sceneInput) => {
+        const director = (window as Window & { __stickmanDirector3d?: { setScene: (input: unknown) => void } }).__stickmanDirector3d;
+        if (!director) throw new Error("The 3D animation client is unavailable.");
+        director.setScene(sceneInput);
+      }, input);
+    },
+    renderFrame: async (path, phase, stageMotion) => {
+      await page!.evaluate((frame) => {
+        const director = (window as Window & { __stickmanDirector3d?: { renderFrame: (phase: number, stage: { entranceProgress?: number; exitProgress?: number }) => void } }).__stickmanDirector3d;
+        if (!director) throw new Error("The 3D animation client is unavailable.");
+        director.renderFrame(frame.phase, frame.stageMotion);
+      }, { phase, stageMotion });
+      await page!.screenshot({ path, type: "png", animations: "disabled" });
+    },
+    close: async () => {
+      await page!.close().catch(() => undefined);
+      await browser!.close().catch(() => undefined);
+    },
+  };
+}
 
 function escapeXml(value: string): string {
   return value
@@ -714,12 +802,10 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
   const height = input.aspectRatio === "9:16" ? 1280 : 720;
   const basePath = join(directory, "silent.mp4");
   const outputPath = join(directory, "final.mp4");
+  let frameRenderer: ThreeDFrameRenderer | undefined;
 
   try {
     const totalDuration = input.scenes.reduce((total, scene) => total + scene.seconds, 0);
-    const photoBackgrounds = await Promise.all(
-      input.scenes.map((scene, index) => photoBackgroundForScene(scene, index, input)),
-    );
     const voiceoverPaths: string[] = [];
     const voiceoverSpeeds: number[] = [];
     const spokenDurations: number[] = [];
@@ -766,6 +852,7 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
       );
     }
 
+    frameRenderer = await createThreeDFrameRenderer(width, height);
     const sceneFrameCounts = input.scenes.map((scene) => Math.max(1, Math.round(scene.seconds * FPS)));
     const totalFrames = sceneFrameCounts.reduce((total, frames) => total + frames, 0);
     type SegmentKind = "entrance" | "idle" | "exit" | "hold";
@@ -782,9 +869,8 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
       frameCount: number,
     ): Promise<SegmentPlan> => {
       const sampleCount = kind === "idle" ? POSE_FRAMES : frameCount;
-      const svgPaths: string[] = [];
       for (let frame = 0; frame < sampleCount; frame += 1) {
-        const path = join(directory, `scene-${sceneIndex}-${kind}-${String(frame).padStart(2, "0")}.svg`);
+        const path = join(directory, `scene-${sceneIndex}-${kind}-${String(frame).padStart(2, "0")}.png`);
         const progress = sampleCount <= 1 ? 1 : frame / (sampleCount - 1);
         const stageMotion: StageMotion = kind === "entrance"
           ? { entranceProgress: progress }
@@ -794,11 +880,9 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
               ? { exitProgress: 1 }
             : {};
         const phase = kind === "idle" ? frame / POSE_FRAMES : kind === "hold" ? 0 : frame / sampleCount;
-        await writeFile(path, createSceneSvg(scene, sceneIndex, input, phase, stageMotion, photoBackgrounds[sceneIndex]), "utf8");
-        svgPaths.push(path);
+        await frameRenderer!.renderFrame(path, phase, stageMotion);
       }
       const pattern = join(directory, `scene-${sceneIndex}-${kind}-%02d.png`);
-      await run("convert", [...svgPaths, "-resize", `${width}x${height}!`, pattern]);
       const segment: SegmentPlan = {
         pattern,
         frames: frameCount,
@@ -824,6 +908,22 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
       const transition = index < input.scenes.length - 1
         ? scene.transitionToNext ?? videoStyleProfile(input.styleId).defaultTransition
         : "cut";
+      const palette = STYLE_PALETTES[input.styleId] ?? STYLE_PALETTES.A2!;
+      await frameRenderer.setScene({
+        styleId: input.styleId,
+        context: contextForScene(scene, input.topic, input.styleId),
+        palette,
+        characters: castForRender(input),
+        action: actionForScene(scene),
+        groupAction: scene.groupAction ?? "",
+        entrance,
+        exit,
+        shotType: scene.shotType ?? "",
+        title: scene.title || input.title,
+        onScreenText: scene.onScreenText ?? "",
+        visualMetaphor: scene.visualMetaphor ?? "",
+        language: input.contentLanguage,
+      });
       const segments: SegmentPlan[] = [];
       if (entranceFrames > 0) segments.push(await renderSegment(scene, index, "entrance", entranceFrames));
       if (idleFrames > 0) segments.push(await renderSegment(scene, index, "idle", idleFrames));
@@ -988,6 +1088,7 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
     }
     return { buffer: await readFile(outputPath), filename: `${safeFilename(input.title)}.mp4` };
   } finally {
+    await frameRenderer?.close();
     await rm(directory, { recursive: true, force: true });
   }
 }

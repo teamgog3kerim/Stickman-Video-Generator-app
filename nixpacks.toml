@@ -1,2 +1,2 @@
 [phases.setup]
-nixPkgs = ["...", "ffmpeg", "imagemagick", "fontconfig", "noto-fonts"]
+nixPkgs = ["...", "ffmpeg", "imagemagick", "fontconfig", "noto-fonts", "chromium"]

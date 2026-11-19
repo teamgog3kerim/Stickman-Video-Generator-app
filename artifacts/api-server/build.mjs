@@ -99,6 +99,7 @@ async function buildAll() {
       "playwright",
       "puppeteer",
       "puppeteer-core",
+      "playwright-core",
       "electron",
     ],
     sourcemap: "linked",
@@ -117,6 +118,15 @@ globalThis.__filename = __bannerUrl.fileURLToPath(import.meta.url);
 globalThis.__dirname = __bannerPath.dirname(globalThis.__filename);
     `,
     },
+  });
+  await esbuild({
+    entryPoints: [path.resolve(artifactDir, "src/lib/videoRenderer3dClient.ts")],
+    bundle: true,
+    platform: "browser",
+    format: "iife",
+    target: ["chrome120"],
+    outfile: path.resolve(distDir, "video-renderer-3d-client.js"),
+    logLevel: "info",
   });
   await cp(
     path.resolve(artifactDir, "assets"),
