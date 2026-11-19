@@ -672,7 +672,7 @@ function cameraIntentFromText(value: string): {
   const text = value.toLocaleLowerCase();
   const has = (terms: string[]) => terms.some((term) => text.includes(term));
   const pushIn = has(["push", "zoom in", "dolly in", "close in", "approach", "ቅርብ", "አቅርብ", "ወደ ፊት", "تقريب", "اقتراب", "تكبير", "للداخل"]);
-  const pullBack = has(["pull", "zoom out", "dolly out", "reveal", "back away", "ራቅ", "ወደ ኋላ", "تراجع", "ابتعاد", "للخارج"]);
+  const pullBack = has(["pull", "zoom out", "dolly out", "reveal", "back away", "ራቅ", "ወደ ኋላ", "تراجع", "ابتعاد", "للخارج", "للخلف"]);
   const panLeft = has(["pan left", "move left", "truck left", "left", "ግራ", "يسار"]);
   const panRight = has(["pan right", "move right", "truck right", "right", "ቀኝ", "يمين"]);
   const tiltUp = has(["tilt up", "move up", "rise", "upward", "ወደ ላይ", "ላይ", "للأعلى", "لأعلى"]);

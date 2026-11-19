@@ -4,7 +4,7 @@ import { GenerateStoryboardBody, GenerateStoryboardResponse } from "@workspace/a
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { requireAuth } from "../middlewares/auth";
 import { languageInstruction } from "../lib/language";
-import { MULTI_CHARACTER_STYLE_IDS, VIDEO_STYLE_PROFILES, videoStyleProfile } from "../lib/videoStyleProfiles";
+import { localizedCameraMove, MULTI_CHARACTER_STYLE_IDS, VIDEO_STYLE_PROFILES, videoStyleProfile } from "../lib/videoStyleProfiles";
 
 const router: IRouter = Router();
 const GENERATION_WINDOW_MS = 15 * 60 * 1000;
@@ -114,7 +114,6 @@ router.post("/storyboards/generate", requireAuth, async (req, res): Promise<void
           scene: "ትዕይንት",
           visual: "ሐሳቡን በግልጽ እርምጃ የሚያሳይ የስቲክማን ትዕይንት ያሳዩ።",
           shot: "መካከለኛ ቀረጻ",
-          camera: "የተረጋጋ ክፈፍ",
         }
       : contentLanguage === "ar"
         ? {
@@ -122,14 +121,12 @@ router.post("/storyboards/generate", requireAuth, async (req, res): Promise<void
             scene: "المشهد",
             visual: "أظهر مشهدًا واضحًا للشخصية العصوية يجسّد الفكرة.",
             shot: "لقطة متوسطة",
-            camera: "إطار ثابت",
           }
         : {
             title: "Video storyboard",
             scene: "Scene",
             visual: "Show one clear stickman action that makes the idea visible.",
             shot: "medium shot",
-            camera: "steady frame",
           };
     const scenes = rawScenes.map((value, index) => {
       const scene = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
@@ -151,7 +148,7 @@ router.post("/storyboards/generate", requireAuth, async (req, res): Promise<void
         cameraMove:
           typeof scene.cameraMove === "string" && scene.cameraMove.trim()
             ? scene.cameraMove.slice(0, 160)
-            : videoStyleProfile(styleId).cameraMoves[index % videoStyleProfile(styleId).cameraMoves.length],
+            : localizedCameraMove(styleId, index, contentLanguage),
         soundCue: typeof scene.soundCue === "string" ? scene.soundCue.slice(0, 160) : "",
       };
       return {
