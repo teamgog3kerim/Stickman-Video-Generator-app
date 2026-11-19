@@ -32,13 +32,18 @@ import type {
   ProjectInput,
   SessionUser,
   SignUpInput,
+  SocialConnection,
+  SocialCreatorOptions,
   SocialProfileUrlInput,
   SocialProviderStatus,
+  SocialPublishStatus,
   StoryboardDraft,
   StoryboardGenerateInput,
   TemporaryPassword,
   UserPreferencesInput,
   UserRoleInput,
+  VideoPublishInput,
+  VideoPublishResponse,
   VideoRenderInput,
   VideoShareCopyResponse
 } from './api.schemas';
@@ -1696,6 +1701,95 @@ export const useGenerateVideoShareCopy = <TError = ErrorType<ErrorResponse>,
       return useMutation(getGenerateVideoShareCopyMutationOptions(options));
     }
 
+export const getPublishDownloadedVideoUrl = (id: string,) => {
+
+
+
+
+  return `/api/videos/downloads/${id}/publish`
+}
+
+/**
+ * @summary Publish a saved MP4 to an authorized social account
+ */
+export const publishDownloadedVideo = async (id: string,
+    videoPublishInput: VideoPublishInput, options?: Parameters<typeof customFetch>[1]): Promise<VideoPublishResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<VideoPublishResponse>(getPublishDownloadedVideoUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(videoPublishInput)
+  }
+);}
+
+
+
+
+
+export const getPublishDownloadedVideoMutationKey = () => ['publishDownloadedVideo'] as const;
+
+export const getPublishDownloadedVideoMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publishDownloadedVideo>>, TError,PublishDownloadedVideoMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof publishDownloadedVideo>>, TError,PublishDownloadedVideoMutationVariables, TContext> => {
+
+const mutationKey = getPublishDownloadedVideoMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof publishDownloadedVideo>>, PublishDownloadedVideoMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  publishDownloadedVideo(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PublishDownloadedVideoMutationResult = NonNullable<Awaited<ReturnType<typeof publishDownloadedVideo>>>
+    export type PublishDownloadedVideoMutationBody = BodyType<VideoPublishInput>
+    export type PublishDownloadedVideoMutationError = ErrorType<ErrorResponse>
+    export type PublishDownloadedVideoMutationVariables = {id: string;data: BodyType<VideoPublishInput>}
+
+    /**
+ * @summary Publish a saved MP4 to an authorized social account
+ */
+export const usePublishDownloadedVideo = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publishDownloadedVideo>>, TError,PublishDownloadedVideoMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof publishDownloadedVideo>>,
+        TError,
+        PublishDownloadedVideoMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPublishDownloadedVideoMutationOptions(options));
+    }
+
 export const getListSocialProvidersUrl = () => {
 
 
@@ -1761,6 +1855,393 @@ export function useListSocialProviders<TData = Awaited<ReturnType<typeof listSoc
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getListSocialProvidersQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getStartSocialOAuthUrl = (provider: 'youtube' | 'tiktok' | 'facebook',) => {
+
+
+
+
+  return `/api/social/oauth/${provider}/start`
+}
+
+/**
+ * @summary Begin official provider authorization for the current account
+ */
+export const startSocialOAuth = async (provider: 'youtube' | 'tiktok' | 'facebook', options?: Parameters<typeof customFetch>[1]): Promise<unknown> => {
+
+  return customFetch<unknown>(getStartSocialOAuthUrl(provider),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getStartSocialOAuthQueryKey = (provider: 'youtube' | 'tiktok' | 'facebook',) => {
+    return [
+    `/api/social/oauth/${provider}/start`
+    ] as const;
+    }
+
+
+export const getStartSocialOAuthQueryOptions = <TData = Awaited<ReturnType<typeof startSocialOAuth>>, TError = ErrorType<void | ErrorResponse>>(provider: 'youtube' | 'tiktok' | 'facebook', options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof startSocialOAuth>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getStartSocialOAuthQueryKey(provider);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof startSocialOAuth>>> = ({ signal }) => startSocialOAuth(provider, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: provider !== null && provider !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof startSocialOAuth>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type StartSocialOAuthQueryResult = NonNullable<Awaited<ReturnType<typeof startSocialOAuth>>>
+export type StartSocialOAuthQueryError = ErrorType<void | ErrorResponse>
+
+
+/**
+ * @summary Begin official provider authorization for the current account
+ */
+
+export function useStartSocialOAuth<TData = Awaited<ReturnType<typeof startSocialOAuth>>, TError = ErrorType<void | ErrorResponse>>(
+ provider: 'youtube' | 'tiktok' | 'facebook', options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof startSocialOAuth>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getStartSocialOAuthQueryOptions(provider,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListSocialConnectionsUrl = () => {
+
+
+
+
+  return `/api/social/connections`
+}
+
+/**
+ * @summary List social accounts connected to the current app account
+ */
+export const listSocialConnections = async ( options?: Parameters<typeof customFetch>[1]): Promise<SocialConnection[]> => {
+
+  return customFetch<SocialConnection[]>(getListSocialConnectionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSocialConnectionsQueryKey = () => {
+    return [
+    `/api/social/connections`
+    ] as const;
+    }
+
+
+export const getListSocialConnectionsQueryOptions = <TData = Awaited<ReturnType<typeof listSocialConnections>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSocialConnections>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSocialConnectionsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSocialConnections>>> = ({ signal }) => listSocialConnections({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSocialConnections>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListSocialConnectionsQueryResult = NonNullable<Awaited<ReturnType<typeof listSocialConnections>>>
+export type ListSocialConnectionsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List social accounts connected to the current app account
+ */
+
+export function useListSocialConnections<TData = Awaited<ReturnType<typeof listSocialConnections>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSocialConnections>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListSocialConnectionsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDisconnectSocialAccountUrl = (id: string,) => {
+
+
+
+
+  return `/api/social/connections/${id}`
+}
+
+/**
+ * @summary Revoke and remove an authorized social account
+ */
+export const disconnectSocialAccount = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDisconnectSocialAccountUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDisconnectSocialAccountMutationKey = () => ['disconnectSocialAccount'] as const;
+
+export const getDisconnectSocialAccountMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectSocialAccount>>, TError,DisconnectSocialAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof disconnectSocialAccount>>, TError,DisconnectSocialAccountMutationVariables, TContext> => {
+
+const mutationKey = getDisconnectSocialAccountMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof disconnectSocialAccount>>, DisconnectSocialAccountMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  disconnectSocialAccount(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DisconnectSocialAccountMutationResult = NonNullable<Awaited<ReturnType<typeof disconnectSocialAccount>>>
+
+    export type DisconnectSocialAccountMutationError = ErrorType<ErrorResponse>
+    export type DisconnectSocialAccountMutationVariables = {id: string}
+
+    /**
+ * @summary Revoke and remove an authorized social account
+ */
+export const useDisconnectSocialAccount = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectSocialAccount>>, TError,DisconnectSocialAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof disconnectSocialAccount>>,
+        TError,
+        DisconnectSocialAccountMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDisconnectSocialAccountMutationOptions(options));
+    }
+
+export const getGetSocialCreatorOptionsUrl = (id: string,) => {
+
+
+
+
+  return `/api/social/connections/${id}/creator-options`
+}
+
+/**
+ * @summary Get TikTok creator options required before publishing
+ */
+export const getSocialCreatorOptions = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<SocialCreatorOptions> => {
+
+  return customFetch<SocialCreatorOptions>(getGetSocialCreatorOptionsUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSocialCreatorOptionsQueryKey = (id: string,) => {
+    return [
+    `/api/social/connections/${id}/creator-options`
+    ] as const;
+    }
+
+
+export const getGetSocialCreatorOptionsQueryOptions = <TData = Awaited<ReturnType<typeof getSocialCreatorOptions>>, TError = ErrorType<ErrorResponse>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSocialCreatorOptions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSocialCreatorOptionsQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSocialCreatorOptions>>> = ({ signal }) => getSocialCreatorOptions(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSocialCreatorOptions>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetSocialCreatorOptionsQueryResult = NonNullable<Awaited<ReturnType<typeof getSocialCreatorOptions>>>
+export type GetSocialCreatorOptionsQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * @summary Get TikTok creator options required before publishing
+ */
+
+export function useGetSocialCreatorOptions<TData = Awaited<ReturnType<typeof getSocialCreatorOptions>>, TError = ErrorType<ErrorResponse>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSocialCreatorOptions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetSocialCreatorOptionsQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetSocialPublishStatusUrl = (id: string,
+    publishId: string,) => {
+
+
+
+
+  return `/api/social/connections/${id}/publishes/${publishId}`
+}
+
+/**
+ * @summary Check a TikTok post's processing status
+ */
+export const getSocialPublishStatus = async (id: string,
+    publishId: string, options?: Parameters<typeof customFetch>[1]): Promise<SocialPublishStatus> => {
+
+  return customFetch<SocialPublishStatus>(getGetSocialPublishStatusUrl(id,publishId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSocialPublishStatusQueryKey = (id: string,
+    publishId: string,) => {
+    return [
+    `/api/social/connections/${id}/publishes/${publishId}`
+    ] as const;
+    }
+
+
+export const getGetSocialPublishStatusQueryOptions = <TData = Awaited<ReturnType<typeof getSocialPublishStatus>>, TError = ErrorType<ErrorResponse>>(id: string,
+    publishId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSocialPublishStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSocialPublishStatusQueryKey(id,publishId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSocialPublishStatus>>> = ({ signal }) => getSocialPublishStatus(id,publishId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined && publishId !== null && publishId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSocialPublishStatus>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetSocialPublishStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getSocialPublishStatus>>>
+export type GetSocialPublishStatusQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * @summary Check a TikTok post's processing status
+ */
+
+export function useGetSocialPublishStatus<TData = Awaited<ReturnType<typeof getSocialPublishStatus>>, TError = ErrorType<ErrorResponse>>(
+ id: string,
+    publishId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSocialPublishStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetSocialPublishStatusQueryOptions(id,publishId,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

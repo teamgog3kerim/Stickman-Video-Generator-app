@@ -496,6 +496,49 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /videos/downloads/{id}/publish:
+    post:
+      operationId: publishDownloadedVideo
+      tags: [videos]
+      summary: Publish a saved MP4 to an authorized social account
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VideoPublishInput"
+      responses:
+        "200":
+          description: Video published or accepted for provider processing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoPublishResponse"
+        "400":
+          description: Invalid publishing request or missing provider permission
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Saved video or authorized account not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Provider rejected or could not complete the upload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /social/providers:
     get:
       operationId: listSocialProviders
@@ -510,6 +553,123 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/SocialProviderStatus"
+  /social/oauth/{provider}/start:
+    get:
+      operationId: startSocialOAuth
+      tags: [social]
+      summary: Begin official provider authorization for the current account
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [youtube, tiktok, facebook]
+      responses:
+        "302":
+          description: Redirect to the provider authorization page
+        "400":
+          description: Provider app credentials are not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /social/connections:
+    get:
+      operationId: listSocialConnections
+      tags: [social]
+      summary: List social accounts connected to the current app account
+      responses:
+        "200":
+          description: Authorized accounts owned by the current user
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SocialConnection"
+  /social/connections/{id}:
+    delete:
+      operationId: disconnectSocialAccount
+      tags: [social]
+      summary: Revoke and remove an authorized social account
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Authorized account removed
+        "404":
+          description: Authorized account not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /social/connections/{id}/creator-options:
+    get:
+      operationId: getSocialCreatorOptions
+      tags: [social]
+      summary: Get TikTok creator options required before publishing
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Current TikTok creator privacy options
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SocialCreatorOptions"
+        "400":
+          description: Account is not a TikTok account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Authorized account not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /social/connections/{id}/publishes/{publishId}:
+    get:
+      operationId: getSocialPublishStatus
+      tags: [social]
+      summary: Check a TikTok post's processing status
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: publishId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Current provider publishing status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SocialPublishStatus"
+        "404":
+          description: Authorized account not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /social/providers/{provider}/profile:
     patch:
       operationId: updateSocialProviderProfile
@@ -1064,7 +1224,7 @@ components:
       properties:
         platform:
           type: string
-          enum: [youtube, instagram, tiktok]
+          enum: [youtube, instagram, tiktok, facebook]
         title:
           type: string
         caption:
@@ -1089,7 +1249,7 @@ components:
       properties:
         provider:
           type: string
-          enum: [youtube, instagram, tiktok]
+          enum: [youtube, instagram, tiktok, facebook]
         label:
           type: string
         configured:
@@ -1103,6 +1263,104 @@ components:
         note:
           type: string
       required: [provider, label, configured, connected, accountName, profileUrl, note]
+    SocialConnection:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider:
+          type: string
+          enum: [youtube, tiktok, facebook]
+        accountId:
+          type: string
+        accountName:
+          type: string
+        profileUrl:
+          type: ["string", "null"]
+          format: uri
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, provider, accountId, accountName, profileUrl, createdAt]
+    SocialCreatorOptions:
+      type: object
+      properties:
+        privacyLevelOptions:
+          type: array
+          items:
+            type: string
+        maxVideoDurationSeconds:
+          type: ["integer", "null"]
+      required: [privacyLevelOptions, maxVideoDurationSeconds]
+    SocialPublishStatus:
+      type: object
+      properties:
+        provider:
+          type: string
+          enum: [youtube, tiktok, facebook]
+        status:
+          type: string
+          enum: [processing, published, failed]
+        publishedId:
+          type: ["string", "null"]
+        url:
+          type: ["string", "null"]
+          format: uri
+        message:
+          type: ["string", "null"]
+      required: [provider, status, publishedId, url, message]
+    VideoPublishInput:
+      type: object
+      properties:
+        provider:
+          type: string
+          enum: [youtube, tiktok, facebook]
+        connectionId:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 100
+        caption:
+          type: string
+          maxLength: 5000
+        hashtags:
+          type: array
+          maxItems: 30
+          items:
+            type: string
+            maxLength: 100
+        privacyStatus:
+          type: string
+          enum: [private, unlisted, public]
+        privacyLevel:
+          type: string
+          maxLength: 64
+        disableComments:
+          type: boolean
+        disableDuet:
+          type: boolean
+        disableStitch:
+          type: boolean
+      required: [provider, connectionId, title, caption, hashtags]
+    VideoPublishResponse:
+      type: object
+      properties:
+        provider:
+          type: string
+          enum: [youtube, tiktok, facebook]
+        status:
+          type: string
+          enum: [processing, published]
+        publishedId:
+          type: string
+        url:
+          type: ["string", "null"]
+          format: uri
+        message:
+          type: string
+      required: [provider, status, publishedId, url, message]
     SocialProfileUrlInput:
       type: object
       properties:

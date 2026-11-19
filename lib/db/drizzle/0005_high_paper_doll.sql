@@ -1,0 +1,1 @@
+ALTER TABLE "social_connections" ADD COLUMN "provider_user_token_ciphertext" text;

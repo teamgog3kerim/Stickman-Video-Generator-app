@@ -13,4 +13,5 @@ export const SocialSharePlatformCopyPlatform = {
   youtube: 'youtube',
   instagram: 'instagram',
   tiktok: 'tiktok',
+  facebook: 'facebook',
 } as const;

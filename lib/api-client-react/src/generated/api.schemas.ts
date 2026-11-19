@@ -443,6 +443,7 @@ export const SocialSharePlatformCopyPlatform = {
   youtube: 'youtube',
   instagram: 'instagram',
   tiktok: 'tiktok',
+  facebook: 'facebook',
 } as const;
 
 export interface SocialSharePlatformCopy {
@@ -464,6 +465,7 @@ export const SocialProviderStatusProvider = {
   youtube: 'youtube',
   instagram: 'instagram',
   tiktok: 'tiktok',
+  facebook: 'facebook',
 } as const;
 
 export interface SocialProviderStatus {
@@ -476,6 +478,124 @@ export interface SocialProviderStatus {
   /** @nullable */
   profileUrl: string | null;
   note: string;
+}
+
+export type SocialConnectionProvider = typeof SocialConnectionProvider[keyof typeof SocialConnectionProvider];
+
+
+export const SocialConnectionProvider = {
+  youtube: 'youtube',
+  tiktok: 'tiktok',
+  facebook: 'facebook',
+} as const;
+
+export interface SocialConnection {
+  id: string;
+  provider: SocialConnectionProvider;
+  accountId: string;
+  accountName: string;
+  /** @nullable */
+  profileUrl: string | null;
+  createdAt: string;
+}
+
+export interface SocialCreatorOptions {
+  privacyLevelOptions: string[];
+  /** @nullable */
+  maxVideoDurationSeconds: number | null;
+}
+
+export type SocialPublishStatusProvider = typeof SocialPublishStatusProvider[keyof typeof SocialPublishStatusProvider];
+
+
+export const SocialPublishStatusProvider = {
+  youtube: 'youtube',
+  tiktok: 'tiktok',
+  facebook: 'facebook',
+} as const;
+
+export type SocialPublishStatusStatus = typeof SocialPublishStatusStatus[keyof typeof SocialPublishStatusStatus];
+
+
+export const SocialPublishStatusStatus = {
+  processing: 'processing',
+  published: 'published',
+  failed: 'failed',
+} as const;
+
+export interface SocialPublishStatus {
+  provider: SocialPublishStatusProvider;
+  status: SocialPublishStatusStatus;
+  /** @nullable */
+  publishedId: string | null;
+  /** @nullable */
+  url: string | null;
+  /** @nullable */
+  message: string | null;
+}
+
+export type VideoPublishInputProvider = typeof VideoPublishInputProvider[keyof typeof VideoPublishInputProvider];
+
+
+export const VideoPublishInputProvider = {
+  youtube: 'youtube',
+  tiktok: 'tiktok',
+  facebook: 'facebook',
+} as const;
+
+export type VideoPublishInputPrivacyStatus = typeof VideoPublishInputPrivacyStatus[keyof typeof VideoPublishInputPrivacyStatus];
+
+
+export const VideoPublishInputPrivacyStatus = {
+  private: 'private',
+  unlisted: 'unlisted',
+  public: 'public',
+} as const;
+
+export interface VideoPublishInput {
+  provider: VideoPublishInputProvider;
+  connectionId: string;
+  /** @maxLength 100 */
+  title: string;
+  /** @maxLength 5000 */
+  caption: string;
+  /**
+     * @maxItems 30
+     * @items.maxLength 100
+     */
+  hashtags: string[];
+  privacyStatus?: VideoPublishInputPrivacyStatus;
+  /** @maxLength 64 */
+  privacyLevel?: string;
+  disableComments?: boolean;
+  disableDuet?: boolean;
+  disableStitch?: boolean;
+}
+
+export type VideoPublishResponseProvider = typeof VideoPublishResponseProvider[keyof typeof VideoPublishResponseProvider];
+
+
+export const VideoPublishResponseProvider = {
+  youtube: 'youtube',
+  tiktok: 'tiktok',
+  facebook: 'facebook',
+} as const;
+
+export type VideoPublishResponseStatus = typeof VideoPublishResponseStatus[keyof typeof VideoPublishResponseStatus];
+
+
+export const VideoPublishResponseStatus = {
+  processing: 'processing',
+  published: 'published',
+} as const;
+
+export interface VideoPublishResponse {
+  provider: VideoPublishResponseProvider;
+  status: VideoPublishResponseStatus;
+  publishedId: string;
+  /** @nullable */
+  url: string | null;
+  message: string;
 }
 
 export interface SocialProfileUrlInput {

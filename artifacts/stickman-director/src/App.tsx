@@ -6,13 +6,13 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, Check, ChevronDo
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { VideoShareDialog } from '@/components/video-share-dialog';
 import {
-  getGetCurrentUserQueryKey, getListAdminUsersQueryKey, getListDownloadedVideosQueryKey, getListProjectsQueryKey, getListSocialProvidersQueryKey, getRenderVideoMutationKey,
+  getGetCurrentUserQueryKey, getListAdminUsersQueryKey, getListDownloadedVideosQueryKey, getListProjectsQueryKey, getListSocialConnectionsQueryKey, getListSocialProvidersQueryKey, getRenderVideoMutationKey,
   useChangePassword, useCreateProject, useDeleteDownloadedVideo, useDeleteProject, useGenerateStoryboard, useGetCurrentUser,
   useListAdminUsers, useListDownloadedVideos, useListProjects, useListSocialProviders, useLogIn, useLogOut, useRenderVideo,
   useResetUserPassword, useSignUp, useUpdateProject, useUpdateUserRole, useApproveProject,
-  useUpdateSocialProviderProfile, useUpdateUserPreferences,
+  useDisconnectSocialAccount, useListSocialConnections, useUpdateSocialProviderProfile, useUpdateUserPreferences,
 } from '@workspace/api-client-react';
-import type { AdminUser, CartoonCastMember, DownloadedVideo, Project, ProjectInput, Scene, SessionUser, SocialProviderStatus } from '@workspace/api-client-react';
+import type { AdminUser, CartoonCastMember, DownloadedVideo, Project, ProjectInput, Scene, SessionUser, SocialConnection, SocialProviderStatus } from '@workspace/api-client-react';
 import type { VideoIdea } from '@workspace/api-client-react';
 import { LanguageProvider, LanguageSwitcher, translateActive, useI18n, type LanguageCode } from '@/lib/i18n';
 import { IdeasPage } from '@/pages/ideas-page';
@@ -384,7 +384,7 @@ function DownloadsPage({user,onBack,notify}:{user:SessionUser;onBack:()=>void;no
     <div className="library-heading"><div><PageBack onClick={onBack} label="Back to studio"/><div className="eyebrow"><span className="eyebrow-line"/>{t('YOUR PRIVATE VIDEO FILES')}</div><h1 className="display">{t('Downloaded videos')}<span className="heading-period">.</span></h1><p>{t('Preview your renders, prepare platform-specific captions, and share them when ready.')}</p></div></div>
     <div className="library-toolbar"><span className="mono library-total" data-testid="text-download-count">{String(videos.length).padStart(2,'0')} MP4 {t(videos.length===1?'FILE':'FILES')}</span><span className="downloads-storage-note"><LockKeyhole size={13}/>{t('Private to your account')}</span></div>
     {query.isLoading?<div className="loading-skeleton" data-testid="status-downloads-loading"><i/><i/></div>:query.isError?<div className="error-panel" role="alert" data-testid="status-downloads-error"><h2>{t('Your downloads did not load.')}</h2><p>{t('Your saved MP4 files are still safe. Check your connection and retry.')}</p><button className="btn btn-outline" data-testid="button-retry-downloads" onClick={()=>query.refetch()}>{t('Try again')}</button></div>:videos.length===0?<div className="library-empty downloads-empty" data-testid="status-downloads-empty"><div className="download-empty-icon"><Download size={24}/></div><h2>{t('Your video library is ready.')}</h2><p>{t('New renders appear here automatically. MP4s downloaded before this library was added cannot be found automatically; render them again to add them.')}</p><button className="btn btn-primary" data-testid="button-open-studio-from-downloads" onClick={onBack}>{t('Open studio')} <ArrowRight size={15}/></button></div>:<div className="download-list">{videos.map((video,index)=><article className="download-card" key={video.id} data-testid={`card-download-${video.id}`}><div className={`download-art ${video.aspectRatio==='9:16'?'portrait':'landscape'}`}><span className="download-art-index mono">{String(videos.length-index).padStart(2,'0')}</span><Film size={27}/><span className="download-format mono">MP4</span></div><div className="download-details"><div className="download-details-top"><span className="mono">{video.aspectRatio} · {formatRuntime(video.durationSeconds)}</span><span className="mono">{formatSize(video.byteSize)}</span></div><h2>{video.title||t('Untitled video')}</h2><p className="download-topic">{video.topic||t('No topic added')}</p><div className="download-card-foot"><span className="mono">{new Date(video.createdAt).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'})}</span><div className="download-card-actions"><button className="btn btn-outline view-share-button" type="button" data-testid={`button-view-share-${video.id}`} onClick={()=>setSelectedVideo(video)}><Eye size={13}/>{t('View & share')}</button><a className="btn btn-primary download-again" data-testid={`button-download-again-${video.id}`} href={`/api/videos/downloads/${video.id}/file`}><Download size={14}/>{t('Download MP4')}</a><button className="btn btn-danger-outline delete-video-button" type="button" data-testid={`button-delete-video-${video.id}`} disabled={remove.isPending} aria-label={`${t('Delete video')}: ${video.title}`} title={t('Delete video')} onClick={()=>deleteVideo(video)}><Trash2 size={14}/></button></div></div></div></article>)}</div>}
-    <div className="library-footnote"><span className="local-dot"/>{t('Social accounts are not connected here; sharing opens the selected platform for you to upload manually.')}</div>
+    <div className="library-footnote"><span className="local-dot"/>{t('Connect YouTube, TikTok, or Facebook in Settings to publish directly. Instagram remains a guided manual upload.')}</div>
     <VideoShareDialog video={selectedVideo} onClose={()=>setSelectedVideo(null)} notify={notify}/>
     <ActionDialog config={dialog} onClose={()=>setDialog(null)}/>
   </div>;
@@ -405,44 +405,78 @@ function SettingsPage({user,notify,onBack}:{user:SessionUser;notify:(s:string)=>
   const {locale,setLocale}=useI18n();
   const cache=useQueryClient();
   const providers=useListSocialProviders({query:{queryKey:getListSocialProvidersQueryKey()}});
+  const connectionsQuery=useListSocialConnections({query:{queryKey:[...getListSocialConnectionsQueryKey(),user.id]}});
   const saveSocialProfile=useUpdateSocialProviderProfile();
+  const disconnectSocial=useDisconnectSocialAccount();
   const change=useChangePassword();
   const savePreferences=useUpdateUserPreferences();
   const [currentPassword,setCurrentPassword]=useState('');const [newPassword,setNewPassword]=useState('');const [confirmation,setConfirmation]=useState('');const [error,setError]=useState('');
+  useEffect(()=>{
+    const url=new URL(window.location.href);
+    const result=url.searchParams.get('social');
+    if(!result)return;
+    if(result==='connected'){
+      notify('Social account connected');
+      cache.invalidateQueries({queryKey:getListSocialProvidersQueryKey()});
+      cache.invalidateQueries({queryKey:getListSocialConnectionsQueryKey()});
+    }else{
+      notify(url.searchParams.get('message')||'Could not connect the social account');
+    }
+    url.searchParams.delete('social');
+    url.searchParams.delete('message');
+    window.history.replaceState({},'',`${url.pathname}${url.search}${url.hash}`);
+  },[]);
   const submit=(e:FormEvent)=>{e.preventDefault();setError('');if(newPassword.length<6){setError(t('Use at least 6 characters for your new password.'));return;}if(newPassword!==confirmation){setError(t('The new passwords do not match.'));return;}change.mutate({data:{currentPassword,newPassword}},{onSuccess:()=>{setCurrentPassword('');setNewPassword('');setConfirmation('');cache.invalidateQueries({queryKey:getGetCurrentUserQueryKey()});notify('Password changed');},onError:e=>setError(errorText(e))});};
   const persistLanguages=(nextLocale:LanguageCode,nextContentLanguage:LanguageCode)=>{
     const previous=locale;
     setLocale(nextLocale);
     savePreferences.mutate({data:{locale:nextLocale,contentLanguage:nextContentLanguage}},{onSuccess:updated=>{cache.setQueryData(getGetCurrentUserQueryKey(),updated);setLocale(updated.locale);notify('Language preferences saved');},onError:e=>{setLocale(previous);notify(errorText(e));}});
   };
-  const persistSocialProfile=(provider:SocialProviderStatus['provider'],profileUrl:string|null)=>{
+  const persistSocialProfile=(provider:Exclude<SocialProviderStatus['provider'],'facebook'>,profileUrl:string|null)=>{
     saveSocialProfile.mutate({provider,data:{profileUrl}},{onSuccess:()=>{cache.invalidateQueries({queryKey:getListSocialProvidersQueryKey()});notify('Social profile link saved');},onError:error=>notify(errorText(error))});
   };
+  const startSocialConnect=(provider:'youtube'|'tiktok'|'facebook')=>window.location.assign(`/api/social/oauth/${provider}/start`);
+  const disconnectAccount=(account:SocialConnection)=>{
+    if(!window.confirm(t('Disconnect {{account}}? This removes its saved authorization from this app and asks the provider to revoke access where possible.',{account:account.accountName})))return;
+    disconnectSocial.mutate({id:account.id},{onSuccess:()=>{cache.invalidateQueries({queryKey:getListSocialConnectionsQueryKey()});cache.invalidateQueries({queryKey:getListSocialProvidersQueryKey()});notify('Social account disconnected');},onError:error=>notify(errorText(error))});
+  };
   const status=providers.data as SocialProviderStatus[]|undefined;
+  const connections=(connectionsQuery.data??[]) as SocialConnection[];
   return <div className="settings-page fade-in"><div className="library-heading"><div><PageBack onClick={onBack} label="Back to studio"/><div className="eyebrow"><span className="eyebrow-line"/>{t('ACCOUNT & ACCESS')}</div><h1 className="display">{t('Settings')}<span className="heading-period">.</span></h1><p>{t('Keep account access clear and connected services honest.')}</p></div></div>
     <section className="settings-panel profile-panel"><div className="settings-icon"><UserRound size={20}/></div><div className="settings-panel-content"><span className="mono settings-label">{t('PROFILE')}</span><h2>{t('Your account')}</h2><div className="profile-grid"><div><small>{t('FULL NAME')}</small><strong data-testid="text-profile-full-name">{user.fullName}</strong></div><div><small>{t('USERNAME')}</small><strong data-testid="text-profile-username">@{user.username}</strong></div><div><small>{t('ROLE')}</small><strong data-testid="text-profile-role">{t(user.role)}</strong></div></div></div></section>
     <section className="settings-panel"><div className="settings-icon"><Layers3 size={20}/></div><div className="settings-panel-content"><span className="mono settings-label">{t('LANGUAGE PREFERENCES')}</span><h2>{t('Language')}</h2><p className="settings-copy">{t('Choose an interface language and a default language for new video content. Each project can use a different content language.')}</p><div className="language-preference-grid"><label>{t('App language')}<select data-testid="select-account-locale" value={locale} disabled={savePreferences.isPending} onChange={e=>persistLanguages(e.target.value as LanguageCode,user.contentLanguage)}><option value="en">English</option><option value="am">አማርኛ</option><option value="ar">العربية</option></select></label><label>{t('Default video content language')}<select data-testid="select-default-content-language" value={user.contentLanguage} disabled={savePreferences.isPending} onChange={e=>persistLanguages(locale,e.target.value as LanguageCode)}><option value="en">English</option><option value="am">አማርኛ</option><option value="ar">العربية</option></select></label></div>{savePreferences.isPending&&<small className="language-saving">{t('Saving language preferences…')}</small>}</div></section>
     {user.mustChangePassword&&<div className="must-change-notice" role="status" data-testid="status-password-change-required"><KeyRound size={17}/><div><strong>A password change is required.</strong><span>Your administrator-issued temporary password is one-time use. Choose a new password below.</span></div></div>}
     <section className="settings-panel"><div className="settings-icon"><LockKeyhole size={20}/></div><div className="settings-panel-content"><span className="mono settings-label">{t('PASSWORD')}</span><h2>{t('Change your password')}</h2><p className="settings-copy">{t('Choose a unique password with at least 6 characters. Passwords are never stored in your browser.')}</p><form className="password-form" onSubmit={submit}><PasswordField label="Current password" testId="input-current-password" autoComplete="current-password" value={currentPassword} onChange={setCurrentPassword}/><PasswordField label="New password" testId="input-new-password" autoComplete="new-password" minLength={6} value={newPassword} onChange={setNewPassword}/><PasswordField label="Confirm new password" testId="input-confirm-password" autoComplete="new-password" minLength={6} value={confirmation} onChange={setConfirmation}/>{error&&<div className="form-error" role="alert" data-testid="status-password-error">{error}</div>}<button className="btn btn-primary" data-testid="button-change-password" disabled={change.isPending}>{change.isPending?t('Updating…'):t('Update password')} <ArrowRight size={15}/></button></form></div></section>
-    <section className="settings-panel social-panel"><div className="settings-icon"><Layers3 size={20}/></div><div className="settings-panel-content"><span className="mono settings-label">{t('PUBLISHING CONNECTIONS')}</span><h2>{t('Social accounts')}</h2><p className="settings-copy">{t('Save your profile link for reference. A URL does not connect your account or authorize posting. Automatic publishing requires official provider authorization, which is not configured yet.')}</p>{providers.isLoading?<div className="loading-skeleton compact-skeleton" data-testid="status-social-loading"><i/><i/></div>:providers.isError?<div className="error-panel compact-error" role="alert" data-testid="status-social-error"><p>{t('Provider status is unavailable right now.')}</p><button className="text-link" data-testid="button-retry-social" onClick={()=>providers.refetch()}>{t('Retry status')} <ArrowRight size={13}/></button></div>:<div className="provider-list">{(status??[]).map(provider=><ProviderRow key={provider.provider} provider={provider} saving={saveSocialProfile.isPending} onSave={persistSocialProfile}/>)}</div>}</div></section>
+    <section className="settings-panel social-panel"><div className="settings-icon"><Layers3 size={20}/></div><div className="settings-panel-content"><span className="mono settings-label">{t('PUBLISHING CONNECTIONS')}</span><h2>{t('Social accounts')}</h2><p className="settings-copy">{t('Connect YouTube, TikTok, and Facebook through their official authorization pages. Profile links remain references only. Provider developer apps and any required review must be set up before connecting.')}</p>{providers.isLoading?<div className="loading-skeleton compact-skeleton" data-testid="status-social-loading"><i/><i/></div>:providers.isError?<div className="error-panel compact-error" role="alert" data-testid="status-social-error"><p>{t('Provider status is unavailable right now.')}</p><button className="text-link" data-testid="button-retry-social" onClick={()=>providers.refetch()}>{t('Retry status')} <ArrowRight size={13}/></button></div>:<div className="provider-list">{(status??[]).map(provider=><ProviderRow key={provider.provider} provider={provider} saving={saveSocialProfile.isPending} onSave={persistSocialProfile} onConnect={startSocialConnect}/>)}</div>}
+      <div className="connected-social-accounts">
+        <div className="connected-social-heading"><span className="mono">{t('AUTHORIZED ACCOUNTS')}</span><button type="button" className="text-link" onClick={()=>{connectionsQuery.refetch();providers.refetch();}}>{t('Refresh')} <ArrowRight size={12}/></button></div>
+        {connectionsQuery.isLoading?<div className="loading-skeleton compact-skeleton" data-testid="status-social-connections-loading"><i/></div>:connectionsQuery.isError?<div className="error-panel compact-error" role="alert" data-testid="status-social-connections-error"><p>{t('Connected accounts could not be loaded.')}</p><button className="text-link" onClick={()=>connectionsQuery.refetch()}>{t('Retry')} <ArrowRight size={12}/></button></div>:connections.length===0?<p className="connected-social-empty" data-testid="status-social-connections-empty">{t('No publishing accounts are connected yet.')}</p>:connections.map(account=><div className="connected-social-account" key={account.id} data-testid={`connected-social-account-${account.id}`}><div><strong>{account.accountName}</strong><span>{t(account.provider==='facebook'?'Facebook Page':account.provider==='youtube'?'YouTube':'TikTok')}{account.profileUrl&&<> · <a href={account.profileUrl} target="_blank" rel="noreferrer">{t('View profile')}</a></>}</span></div><button type="button" className="btn btn-outline" disabled={disconnectSocial.isPending} onClick={()=>disconnectAccount(account)} data-testid={`button-disconnect-social-${account.id}`}>{disconnectSocial.isPending?t('Disconnecting…'):t('Disconnect')}</button></div>)}
+        <small className="connected-social-note">{t('Disconnect removes this account from the app. Provider revocation is requested where supported; remove the app in provider settings if access remains.')}</small>
+      </div>
+    </div></section>
     <div className="recovery-note"><Shield size={17}/><p><strong>Lost your password?</strong> Username-only accounts cannot self-recover by email. Ask an administrator to issue a one-time temporary password, then change it after signing in.</p></div>
   </div>;
 }
-function ProviderRow({provider,saving,onSave}:{provider:SocialProviderStatus;saving:boolean;onSave:(provider:SocialProviderStatus['provider'],profileUrl:string|null)=>void}) {
+function ProviderRow({provider,saving,onSave,onConnect}:{provider:SocialProviderStatus;saving:boolean;onSave:(provider:Exclude<SocialProviderStatus['provider'],'facebook'>,profileUrl:string|null)=>void;onConnect:(provider:'youtube'|'tiktok'|'facebook')=>void}) {
   const t=translateActive;
   const [profileUrl,setProfileUrl]=useState(provider.profileUrl??'');
   useEffect(()=>setProfileUrl(provider.profileUrl??''),[provider.profileUrl]);
   const normalized=profileUrl.trim();
   const saved=provider.profileUrl??'';
   const changed=normalized!==saved;
+  const connectProvider=provider.provider==='instagram'?null:provider.provider;
+  const profileProvider=provider.provider==='facebook'?null:provider.provider;
   return <div className="provider-row" data-testid={`status-provider-${provider.provider}`}>
     <div className={`provider-mark ${provider.provider}`}>{provider.label.slice(0,1)}</div>
     <div className="provider-info"><strong>{provider.label}</strong><span data-testid={`text-provider-state-${provider.provider}`}>{provider.connected?provider.accountName??t('Connected'):provider.profileUrl?t('Profile link saved'):t(provider.note||'Setup required — provider app not configured')}</span></div>
     <span className={`provider-state ${provider.configured?'ready':'setup'}`}>{t(provider.connected?'Connected':provider.configured?'Ready':'Setup required')}</span>
-    <form className="provider-profile-form" onSubmit={event=>{event.preventDefault();onSave(provider.provider,normalized||null);}}>
-      <label className="provider-url-field"><span>{t('Profile URL')}</span><input type="url" inputMode="url" autoComplete="url" maxLength={500} value={profileUrl} onChange={event=>setProfileUrl(event.target.value)} placeholder={provider.provider==='youtube'?'https://youtube.com/@yourchannel':`https://${provider.provider}.com/yourprofile`} aria-label={`${provider.label} ${t('Profile URL')}`} data-testid={`input-social-profile-${provider.provider}`}/></label>
-      <button className="btn btn-outline provider-save" type="submit" disabled={!changed||saving} data-testid={`button-save-social-profile-${provider.provider}`}>{saving?t('Saving…'):t(normalized?'Save link':'Remove link')}</button>
-    </form>
+    <div className="provider-row-actions">
+      {connectProvider&&<button className="btn btn-outline provider-connect" type="button" disabled={!provider.configured} onClick={()=>onConnect(connectProvider)} data-testid={`button-connect-social-${provider.provider}`}>{t(provider.connected?'Add account':'Connect account')} <ArrowRight size={12}/></button>}
+      {profileProvider&&<form className="provider-profile-form" onSubmit={event=>{event.preventDefault();onSave(profileProvider,normalized||null);}}>
+        <label className="provider-url-field"><span>{t('Profile URL')}</span><input type="url" inputMode="url" autoComplete="url" maxLength={500} value={profileUrl} onChange={event=>setProfileUrl(event.target.value)} placeholder={provider.provider==='youtube'?'https://youtube.com/@yourchannel':`https://${provider.provider}.com/yourprofile`} aria-label={`${provider.label} ${t('Profile URL')}`} data-testid={`input-social-profile-${provider.provider}`}/></label>
+        <button className="btn btn-outline provider-save" type="submit" disabled={!changed||saving} data-testid={`button-save-social-profile-${provider.provider}`}>{saving?t('Saving…'):t(normalized?'Save link':'Remove link')}</button>
+      </form>}
+    </div>
   </div>;
 }
 

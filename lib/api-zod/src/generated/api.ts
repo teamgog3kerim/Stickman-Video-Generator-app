@@ -859,7 +859,7 @@ export const GenerateVideoShareCopyParams = zod.object({
 
 export const GenerateVideoShareCopyResponse = zod.object({
   "copies": zod.array(zod.object({
-  "platform": zod.enum(['youtube', 'instagram', 'tiktok']),
+  "platform": zod.enum(['youtube', 'instagram', 'tiktok', 'facebook']),
   "title": zod.string(),
   "caption": zod.string(),
   "hashtags": zod.array(zod.string())
@@ -869,10 +869,51 @@ export const GenerateVideoShareCopyResponse = zod.object({
 
 
 /**
+ * @summary Publish a saved MP4 to an authorized social account
+ */
+export const PublishDownloadedVideoParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const publishDownloadedVideoBodyTitleMax = 100;
+
+export const publishDownloadedVideoBodyCaptionMax = 5000;
+
+export const publishDownloadedVideoBodyHashtagsItemMax = 100;
+
+export const publishDownloadedVideoBodyHashtagsMax = 30;
+
+export const publishDownloadedVideoBodyPrivacyLevelMax = 64;
+
+
+
+export const PublishDownloadedVideoBody = zod.object({
+  "provider": zod.enum(['youtube', 'tiktok', 'facebook']),
+  "connectionId": zod.string().uuid(),
+  "title": zod.string().max(publishDownloadedVideoBodyTitleMax),
+  "caption": zod.string().max(publishDownloadedVideoBodyCaptionMax),
+  "hashtags": zod.array(zod.string().max(publishDownloadedVideoBodyHashtagsItemMax)).max(publishDownloadedVideoBodyHashtagsMax),
+  "privacyStatus": zod.enum(['private', 'unlisted', 'public']).optional(),
+  "privacyLevel": zod.string().max(publishDownloadedVideoBodyPrivacyLevelMax).optional(),
+  "disableComments": zod.boolean().optional(),
+  "disableDuet": zod.boolean().optional(),
+  "disableStitch": zod.boolean().optional()
+})
+
+export const PublishDownloadedVideoResponse = zod.object({
+  "provider": zod.enum(['youtube', 'tiktok', 'facebook']),
+  "status": zod.enum(['processing', 'published']),
+  "publishedId": zod.string(),
+  "url": zod.string().url().nullable(),
+  "message": zod.string()
+})
+
+
+/**
  * @summary Show publishing provider setup and account status
  */
 export const ListSocialProvidersResponseItem = zod.object({
-  "provider": zod.enum(['youtube', 'instagram', 'tiktok']),
+  "provider": zod.enum(['youtube', 'instagram', 'tiktok', 'facebook']),
   "label": zod.string(),
   "configured": zod.boolean(),
   "connected": zod.boolean(),
@@ -881,6 +922,70 @@ export const ListSocialProvidersResponseItem = zod.object({
   "note": zod.string()
 })
 export const ListSocialProvidersResponse = zod.array(ListSocialProvidersResponseItem)
+
+
+/**
+ * @summary Begin official provider authorization for the current account
+ */
+export const StartSocialOAuthParams = zod.object({
+  "provider": zod.enum(['youtube', 'tiktok', 'facebook'])
+})
+
+export const StartSocialOAuthResponse = zod.void()
+
+
+/**
+ * @summary List social accounts connected to the current app account
+ */
+export const ListSocialConnectionsResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "provider": zod.enum(['youtube', 'tiktok', 'facebook']),
+  "accountId": zod.string(),
+  "accountName": zod.string(),
+  "profileUrl": zod.string().url().nullable(),
+  "createdAt": zod.coerce.date()
+})
+export const ListSocialConnectionsResponse = zod.array(ListSocialConnectionsResponseItem)
+
+
+/**
+ * @summary Revoke and remove an authorized social account
+ */
+export const DisconnectSocialAccountParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const DisconnectSocialAccountResponse = zod.void()
+
+
+/**
+ * @summary Get TikTok creator options required before publishing
+ */
+export const GetSocialCreatorOptionsParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const GetSocialCreatorOptionsResponse = zod.object({
+  "privacyLevelOptions": zod.array(zod.string()),
+  "maxVideoDurationSeconds": zod.number().int().nullable()
+})
+
+
+/**
+ * @summary Check a TikTok post's processing status
+ */
+export const GetSocialPublishStatusParams = zod.object({
+  "id": zod.coerce.string().uuid(),
+  "publishId": zod.coerce.string()
+})
+
+export const GetSocialPublishStatusResponse = zod.object({
+  "provider": zod.enum(['youtube', 'tiktok', 'facebook']),
+  "status": zod.enum(['processing', 'published', 'failed']),
+  "publishedId": zod.string().nullable(),
+  "url": zod.string().url().nullable(),
+  "message": zod.string().nullable()
+})
 
 
 /**
@@ -899,7 +1004,7 @@ export const UpdateSocialProviderProfileBody = zod.object({
 })
 
 export const UpdateSocialProviderProfileResponse = zod.object({
-  "provider": zod.enum(['youtube', 'instagram', 'tiktok']),
+  "provider": zod.enum(['youtube', 'instagram', 'tiktok', 'facebook']),
   "label": zod.string(),
   "configured": zod.boolean(),
   "connected": zod.boolean(),
