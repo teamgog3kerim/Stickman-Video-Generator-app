@@ -2,17 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useIsMutating, useQueryClient } from '@tanstack/react-query';
 import { Route, Switch, Router as WouterRouter, useLocation } from 'wouter';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, Check, ChevronDown, Clapperboard, Download, Eye, EyeOff, FileText, Film, FolderOpen, KeyRound, Layers3, Lightbulb, LockKeyhole, LogOut, Menu, Mic2, Plus, Search, Settings2, Shield, Sparkles, Trash2, UserRound, WandSparkles, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, Check, ChevronDown, Clapperboard, Download, Eye, FileText, Film, FolderOpen, Layers3, Lightbulb, LockKeyhole, LogOut, Menu, Mic2, Plus, Search, Settings2, Shield, Sparkles, Trash2, UserRound, WandSparkles, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { VideoShareDialog } from '@/components/video-share-dialog';
 import {
   getGetCurrentUserQueryKey, getListAdminUsersQueryKey, getListDownloadedVideosQueryKey, getListProjectsQueryKey, getListSocialConnectionsQueryKey, getListSocialProvidersQueryKey, getRenderVideoMutationKey,
-  useChangePassword, useCreateProject, useDeleteDownloadedVideo, useDeleteProject, useGenerateStoryboard, useGetCurrentUser,
-  useListAdminUsers, useListDownloadedVideos, useListProjects, useListSocialProviders, useLogIn, useLogOut, useRenderVideo,
-  useResetUserPassword, useSignUp, useUpdateProject, useUpdateUserRole, useApproveProject,
+  useAuthenticateTelegram, useCreateProject, useDeleteDownloadedVideo, useDeleteProject, useGenerateStoryboard, useGetCurrentUser,
+  useListAdminUsers, useListDownloadedVideos, useListProjects, useListSocialProviders, useLogOut, useRenderVideo,
+  useRunTelegramDataCutover, useUpdateProject, useApproveProject,
   useDisconnectSocialAccount, useListSocialConnections, useUpdateSocialProviderProfile, useUpdateUserPreferences,
 } from '@workspace/api-client-react';
-import type { AdminUser, CartoonCastMember, DownloadedVideo, Project, ProjectInput, Scene, SessionUser, SocialConnection, SocialProviderStatus } from '@workspace/api-client-react';
+import type { AdminUser, CartoonCastMember, DataCutoverResult, DownloadedVideo, Project, ProjectInput, Scene, SessionUser, SocialConnection, SocialProviderStatus } from '@workspace/api-client-react';
 import type { VideoIdea } from '@workspace/api-client-react';
 import { LanguageProvider, LanguageSwitcher, translateActive, useI18n, type LanguageCode } from '@/lib/i18n';
 import { IdeasPage } from '@/pages/ideas-page';
@@ -62,10 +62,14 @@ function App() {
 function AppRoutes() {
   const { locale, setLocale, t } = useI18n();
   const [location, setLocation] = useLocation();
+  const routeHistory = useRef<string[]>([]);
   const cache = useQueryClient();
   const activeRenderCount = useIsMutating({ mutationKey: getRenderVideoMutationKey() });
   const session = useGetCurrentUser({ query: { queryKey: getGetCurrentUserQueryKey(), retry: false } });
   const user = session.data as SessionUser | undefined;
+  const telegramLogin = useAuthenticateTelegram();
+  const telegramInitData = window.Telegram?.WebApp?.initData ?? '';
+  const telegramLoginAttempted = useRef(false);
   const [mobileNav, setMobileNav] = useState(false);
   const [toast, setToast] = useState('');
   const [current, setCurrent] = useState<Project | null>(null);
@@ -78,6 +82,82 @@ function AppRoutes() {
   const logout = useLogOut();
   const savePreferences = useUpdateUserPreferences();
   const notify = (message: string) => setToast(t(message));
+  useEffect(() => {
+    const webApp = window.Telegram?.WebApp;
+    if (!webApp) return;
+    webApp.ready();
+    webApp.expand();
+    const applyTelegramTheme = () => {
+      const root = document.documentElement;
+      const theme = webApp.themeParams;
+      if (theme.bg_color) root.style.setProperty('--tg-theme-bg-color', theme.bg_color);
+      if (theme.text_color) root.style.setProperty('--tg-theme-text-color', theme.text_color);
+      if (theme.secondary_bg_color) root.style.setProperty('--tg-theme-secondary-bg-color', theme.secondary_bg_color);
+      if (theme.button_color) root.style.setProperty('--tg-theme-button-color', theme.button_color);
+      if (theme.button_text_color) root.style.setProperty('--tg-theme-button-text-color', theme.button_text_color);
+      if (webApp.viewportHeight) root.style.setProperty('--tg-viewport-height', `${webApp.viewportHeight}px`);
+      if (webApp.contentSafeAreaInset) {
+        root.style.setProperty('--tg-content-safe-area-top', `${webApp.contentSafeAreaInset.top}px`);
+        root.style.setProperty('--tg-content-safe-area-right', `${webApp.contentSafeAreaInset.right}px`);
+        root.style.setProperty('--tg-content-safe-area-bottom', `${webApp.contentSafeAreaInset.bottom}px`);
+        root.style.setProperty('--tg-content-safe-area-left', `${webApp.contentSafeAreaInset.left}px`);
+      } else if (webApp.safeAreaInset) {
+        root.style.setProperty('--tg-content-safe-area-top', `${webApp.safeAreaInset.top}px`);
+        root.style.setProperty('--tg-content-safe-area-right', `${webApp.safeAreaInset.right}px`);
+        root.style.setProperty('--tg-content-safe-area-bottom', `${webApp.safeAreaInset.bottom}px`);
+        root.style.setProperty('--tg-content-safe-area-left', `${webApp.safeAreaInset.left}px`);
+      }
+    };
+    applyTelegramTheme();
+    webApp.onEvent('themeChanged', applyTelegramTheme);
+    webApp.onEvent('viewportChanged', applyTelegramTheme);
+    return () => {
+      webApp.offEvent('themeChanged', applyTelegramTheme);
+      webApp.offEvent('viewportChanged', applyTelegramTheme);
+    };
+  }, []);
+  useEffect(() => {
+    const history = routeHistory.current;
+    if (history[history.length - 1] !== location) {
+      history.push(location);
+      if (history.length > 30) history.shift();
+    }
+  }, [location]);
+  useEffect(() => {
+    const webApp = window.Telegram?.WebApp;
+    if (
+      !webApp ||
+      typeof webApp.isVersionAtLeast !== 'function' ||
+      !webApp.isVersionAtLeast('6.1')
+    ) return;
+    const onBack = () => {
+      const history = routeHistory.current;
+      if (history[history.length - 1] === location) history.pop();
+      setLocation(history[history.length - 1] ?? '/');
+    };
+    if (user && location !== '/') {
+      webApp.BackButton.show();
+      webApp.BackButton.onClick(onBack);
+    } else {
+      webApp.BackButton.hide();
+    }
+    return () => webApp.BackButton.offClick(onBack);
+  }, [user?.id, location, setLocation]);
+  useEffect(() => {
+    if (!telegramInitData || user || session.isLoading || telegramLoginAttempted.current) return;
+    telegramLoginAttempted.current = true;
+    telegramLogin.mutate(
+      { data: { initData: telegramInitData } },
+      {
+        onSuccess: verifiedUser => {
+          setLocale(verifiedUser.locale);
+          cache.setQueryData(getGetCurrentUserQueryKey(), verifiedUser);
+          cache.invalidateQueries({ queryKey: getListProjectsQueryKey() });
+          setLocation('/studio');
+        },
+      },
+    );
+  }, [telegramInitData, user?.id, session.isLoading]);
   useEffect(() => {
     if (user && user.locale !== locale) setLocale(user.locale);
   }, [user?.id, user?.locale]);
@@ -123,7 +203,7 @@ function AppRoutes() {
       <button className="new-project" data-testid="button-new-project-nav" onClick={()=>createNew()}><Plus size={16}/> {t('New project')}</button>
       <div className="side-divider"/>
       <div className="side-note"><div className="side-note-icon"><WandSparkles size={16}/></div><div><strong>{t('Make the brief first.')}</strong><p>{t('Shape a clear story, then direct each frame before the render.')}</p></div></div>
-      <div className="sidebar-bottom"><div className="avatar">{initials(user.fullName)}</div><div><strong data-testid="text-current-user">{user.fullName}</strong><span>@{user.username} · {t(user.role)}</span></div><button className="side-logout" data-testid="button-sign-out" onClick={signOut} aria-label={t('Sign out securely')} title={t('Sign out securely')}><LogOut size={15}/></button></div>
+      <div className="sidebar-bottom"><div className="avatar">{initials(user.fullName)}</div><div><strong data-testid="text-current-user">{user.fullName}</strong><span>@{user.telegramUsername ?? user.telegramUserId} · {t(user.role)}</span></div><button className="side-logout" data-testid="button-sign-out" onClick={signOut} aria-label={t('Sign out securely')} title={t('Sign out securely')}><LogOut size={15}/></button></div>
     </aside>}
     {user && mobileNav && <button className="mobile-scrim" onClick={()=>setMobileNav(false)} aria-label={t('Close navigation')}/>}
     <main className={`main-area ${!user ? 'public-main' : ''}`}>
@@ -131,16 +211,14 @@ function AppRoutes() {
        {user && activeRenderCount > 0 && <div className="render-progress background-render-banner" role="status" aria-live="polite" data-testid="status-background-render"><i/>{t('Your MP4 is rendering in the background. You can move to another page; it will be saved to your Downloaded videos library.')}</div>}
       <div className={user?'content':'public-content'}>
         <Switch>
-          <Route path="/sign-in"><AuthPage mode="login" locale={locale} onSuccess={u=>{setLocale(u.locale);cache.removeQueries({queryKey:getListProjectsQueryKey()});cache.removeQueries({queryKey:getListSocialProvidersQueryKey()});cache.removeQueries({queryKey:getListAdminUsersQueryKey()});cache.setQueryData(getGetCurrentUserQueryKey(),u);cache.invalidateQueries({queryKey:getListProjectsQueryKey()});setLocation(u.mustChangePassword?'/settings':'/studio');}}/></Route>
-          <Route path="/sign-up"><AuthPage mode="signup" locale={locale} onSuccess={u=>{setLocale(u.locale);cache.removeQueries({queryKey:getListProjectsQueryKey()});cache.removeQueries({queryKey:getListSocialProvidersQueryKey()});cache.removeQueries({queryKey:getListAdminUsersQueryKey()});cache.setQueryData(getGetCurrentUserQueryKey(),u);cache.invalidateQueries({queryKey:getListProjectsQueryKey()});setLocation(u.mustChangePassword?'/settings':'/studio');}}/></Route>
           <Route path="/"><Landing user={user} onStudio={()=>setLocation('/studio')} onLocation={setLocation}/></Route>
-          <Route path="/studio">{user ? <Editor user={user} projects={projects} projectsLoading={projectsQuery.isLoading} projectsError={projectsQuery.isError} retryProjects={()=>projectsQuery.refetch()} current={current} setCurrent={setCurrent} notify={notify} onProjects={()=>setLocation('/projects')} onStyles={()=>setLocation('/styles')}/> : <Landing user={user} onStudio={()=>setLocation('/sign-in')} onLocation={setLocation}/>}</Route>
-          <Route path="/ideas">{user ? <IdeasPage contentLanguage={user.contentLanguage} locale={locale} isUsingIdea={ideaHandoffPending} onUseIdea={useIdeaInStudio}/> : <Landing user={user} onStudio={()=>setLocation('/sign-in')} onLocation={setLocation}/>}</Route>
-          <Route path="/projects">{user ? <ProjectsPage projects={projects} defaultLanguage={user.contentLanguage} loading={projectsQuery.isLoading} error={projectsQuery.isError} retry={()=>projectsQuery.refetch()} open={p=>{setCurrent(p);setLocation('/studio');}} notify={notify} onBack={()=>setLocation('/studio')}/> : <Landing user={user} onStudio={()=>setLocation('/sign-in')} onLocation={setLocation}/>}</Route>
-          <Route path="/downloads">{user ? <DownloadsPage user={user} onBack={()=>setLocation('/studio')} notify={notify}/> : <Landing user={user} onStudio={()=>setLocation('/sign-in')} onLocation={setLocation}/>}</Route>
-          <Route path="/styles">{user ? <StylesPage selected={current?.styleId??'A2'} engine={current?.engine??'model'} onChoose={style=>{if(current)setCurrent({...current,styleId:style.id,engine:style.engine,approvedAt:null});setLocation('/studio');notify(`${style.name} selected`);}} onBack={()=>setLocation('/studio')}/> : <Landing user={user} onStudio={()=>setLocation('/sign-in')} onLocation={setLocation}/>}</Route>
-          <Route path="/settings">{user ? <SettingsPage user={user} notify={notify} onBack={()=>setLocation('/studio')}/> : <Landing user={user} onStudio={()=>setLocation('/sign-in')} onLocation={setLocation}/>}</Route>
-          <Route path="/admin">{isAdmin ? <AdminPage userId={user!.id} notify={notify} onBack={()=>setLocation('/settings')}/> : <NotFound back={()=>setLocation(user?'/studio':'/')}/>}</Route>
+          <Route path="/studio">{user ? <Editor user={user} projects={projects} projectsLoading={projectsQuery.isLoading} projectsError={projectsQuery.isError} retryProjects={()=>projectsQuery.refetch()} current={current} setCurrent={setCurrent} notify={notify} onProjects={()=>setLocation('/projects')} onStyles={()=>setLocation('/styles')}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
+          <Route path="/ideas">{user ? <IdeasPage contentLanguage={user.contentLanguage} locale={locale} isUsingIdea={ideaHandoffPending} onUseIdea={useIdeaInStudio}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
+          <Route path="/projects">{user ? <ProjectsPage projects={projects} defaultLanguage={user.contentLanguage} loading={projectsQuery.isLoading} error={projectsQuery.isError} retry={()=>projectsQuery.refetch()} open={p=>{setCurrent(p);setLocation('/studio');}} notify={notify} onBack={()=>setLocation('/studio')}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
+          <Route path="/downloads">{user ? <DownloadsPage user={user} onBack={()=>setLocation('/studio')} notify={notify}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
+          <Route path="/styles">{user ? <StylesPage selected={current?.styleId??'A2'} engine={current?.engine??'model'} onChoose={style=>{if(current)setCurrent({...current,styleId:style.id,engine:style.engine,approvedAt:null});setLocation('/studio');notify(`${style.name} selected`);}} onBack={()=>setLocation('/studio')}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
+          <Route path="/settings">{user ? <SettingsPage user={user} notify={notify} onBack={()=>setLocation('/studio')}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
+           <Route path="/admin">{isAdmin ? <AdminPage notify={notify} onBack={()=>setLocation('/settings')}/> : <NotFound back={()=>setLocation(user?'/studio':'/')}/>}</Route>
           <Route><NotFound back={()=>setLocation(user?'/studio':'/')}/></Route>
         </Switch>
       </div>
@@ -205,48 +283,36 @@ function PageBack({onClick,label}:{onClick:()=>void;label:string}) {
   return <button className="page-back" type="button" onClick={onClick} data-testid={`button-${label.toLowerCase().replaceAll(' ','-')}`}><ArrowLeft size={14}/>{translateActive(label)}</button>;
 }
 
-function PasswordField({label,value,onChange,autoComplete,testId,minLength=1,maxLength=128,required=true,placeholder,helper}:{label:string;value:string;onChange:(value:string)=>void;autoComplete:string;testId:string;minLength?:number;maxLength?:number;required?:boolean;placeholder?:string;helper?:string}) {
-  const [visible,setVisible]=useState(false);
-  return <label className="password-field">{translateActive(label)}<span className="password-input-wrap"><input data-testid={testId} autoComplete={autoComplete} type={visible?'text':'password'} required={required} minLength={minLength} maxLength={maxLength} value={value} onChange={event=>onChange(event.target.value)} placeholder={placeholder?translateActive(placeholder):undefined}/><button className="password-toggle" type="button" aria-label={`${translateActive(visible?'Hide':'Show')} ${translateActive(label).toLowerCase()}`} aria-pressed={visible} data-testid={`button-toggle-${testId.replace(/^input-/,'')}`} onClick={()=>setVisible(current=>!current)}>{visible?<EyeOff size={16}/>:<Eye size={16}/>}</button></span>{helper&&<small>{translateActive(helper)}</small>}</label>;
-}
 function initials(name:string){return name.split(/\s+/).slice(0,2).map(s=>s[0]?.toUpperCase()??'').join('')||'SD';}
 function routeLabel(path:string){return translateActive(({'/studio':'Studio','/ideas':'Idea Finder','/projects':'Projects','/downloads':'Downloaded videos','/styles':'Style library','/settings':'Account settings','/admin':'Admin desk'} as Record<string,string>)[path]??'Welcome');}
 function errorText(error:unknown){return translateActive(error instanceof Error?error.message:'Something went wrong. Please try again.');}
+const TELEGRAM_LAUNCH_URL = 'https://t.me/myfemflowbot?startapp';
+
+function TelegramSignIn({loading,error}:{loading:boolean;error:unknown}) {
+  const t=translateActive;
+  return <div className="telegram-gate fade-in">
+    <span className="eyebrow"><span className="eyebrow-line"/>STICKMAN / DIRECTOR</span>
+    <h1 className="display">{t('Continue in Telegram.')}</h1>
+    <p>{t('This private workspace uses verified Telegram identity. Open it from @myfemflowbot to continue.')}</p>
+    {loading&&<div className="telegram-login-status" role="status">{t('Checking your Telegram session…')}</div>}
+    {error ? <div className="form-error" role="alert">{errorText(error)}</div> : null}
+    <a className="btn btn-primary" href={TELEGRAM_LAUNCH_URL} data-testid="link-open-telegram">{t('Open @myfemflowbot')} <ArrowRight size={15}/></a>
+  </div>;
+}
 
 function Landing({user,onStudio,onLocation}:{user?:SessionUser;onStudio:()=>void;onLocation:(path:string)=>void}) {
   const t=translateActive;
   return <div className="landing-page">
-    <header className="landing-nav"><button className="landing-brand" onClick={()=>onLocation('/')} data-testid="link-brand-home"><span className="brand-mark"><Clapperboard size={18}/></span>STICKMAN <i>/</i> DIRECTOR</button><div className="landing-nav-links"><a href="#method" data-testid="link-method">{t('The method')}</a><a href="#deliverables" data-testid="link-deliverables">{t('What you make')}</a><LanguageSwitcher/>{user?<button className="btn btn-primary" data-testid="button-enter-studio" onClick={onStudio}>{t('Enter the studio')} <ArrowRight size={15}/></button>:<><button className="landing-signin" data-testid="link-sign-in" onClick={()=>onLocation('/sign-in')}>{t('Sign in')}</button><button className="btn btn-primary" data-testid="link-sign-up" onClick={()=>onLocation('/sign-up')}>{t('Create account')} <ArrowRight size={15}/></button></>}</div></header>
-    <section className="landing-hero"><div className="hero-copy"><span className="eyebrow"><span className="eyebrow-line"/>{t('A SMALL STUDIO FOR BIG IDEAS')}</span><h1 className="display">{t('From rough thought')}<br/><em>{t('to ready-to-render.')}</em></h1><p>{t('Turn a good idea into a directed stickman storyboard — editable, frame by frame, and ready to render as an MP4.')}</p><div className="hero-actions"><button className="btn btn-primary hero-cta" onClick={()=>user?onStudio():onLocation('/sign-up')} data-testid="button-start-making">{t(user?'Open your studio':'Start making')} <ArrowRight size={16}/></button>{!user&&<button className="hero-secondary" onClick={()=>onLocation('/sign-in')} data-testid="button-existing-account">{t('I already have an account')}</button>}</div><div className="hero-proof"><span><BadgeCheck size={15}/> {t('Your projects stay yours')}</span><span><Layers3 size={15}/> {t('Editable scene direction')}</span></div></div>
+    <header className="landing-nav"><button className="landing-brand" onClick={()=>onLocation('/')} data-testid="link-brand-home"><span className="brand-mark"><Clapperboard size={18}/></span>STICKMAN <i>/</i> DIRECTOR</button><div className="landing-nav-links"><a href="#method" data-testid="link-method">{t('The method')}</a><a href="#deliverables" data-testid="link-deliverables">{t('What you make')}</a><LanguageSwitcher/>{user?<button className="btn btn-primary" data-testid="button-enter-studio" onClick={onStudio}>{t('Enter the studio')} <ArrowRight size={15}/></button>:<a className="btn btn-primary" data-testid="link-open-telegram" href={TELEGRAM_LAUNCH_URL}>{t('Open in Telegram')} <ArrowRight size={15}/></a>}</div></header>
+    <section className="landing-hero"><div className="hero-copy"><span className="eyebrow"><span className="eyebrow-line"/>{t('A SMALL STUDIO FOR BIG IDEAS')}</span><h1 className="display">{t('From rough thought')}<br/><em>{t('to ready-to-render.')}</em></h1><p>{t('Turn a good idea into a directed stickman storyboard — editable, frame by frame, and ready to render as an MP4.')}</p><div className="hero-actions">{user?<button className="btn btn-primary hero-cta" onClick={onStudio} data-testid="button-start-making">{t('Open your studio')} <ArrowRight size={16}/></button>:<a className="btn btn-primary hero-cta" href={TELEGRAM_LAUNCH_URL} data-testid="button-start-making">{t('Start making in Telegram')} <ArrowRight size={16}/></a>}</div><div className="hero-proof"><span><BadgeCheck size={15}/> {t('Your projects stay yours')}</span><span><Layers3 size={15}/> {t('Editable scene direction')}</span></div></div>
       <div className="hero-board" aria-label={t('Illustrated storyboard sample')}><div className="board-top"><span className="mono">{t("DIRECTOR'S BOARD / 01")}</span><span className="board-live"><i/> {t('IN DEVELOPMENT')}</span></div><div className="board-scene scene-one"><span className="frame-label mono">{t('FRAME 01 · THE HOOK')}</span><div className="sketch-sun"/><div className="sketch-character"><i/><i/><i/><i/></div><div className="sketch-object">?</div><div className="sketch-ground"/></div><div className="board-caption"><span>01</span><p>{t('“Why does your phone battery hate the cold?”')}</p><span className="mono">06 SEC</span></div><div className="board-timeline"><i/><i/><i/><i/><i/><span>01:00</span></div><div className="board-stamp">{t('A STORY')}<br/>{t('IN MOTION')}</div></div>
     </section>
     <section className="landing-stats"><div><span className="mono">01 / {t('FIND THE POINT')}</span><strong>{t('One idea, clearly told.')}</strong></div><div><span className="mono">02 / {t('DIRECT THE FRAMES')}</span><strong>{t('Every scene stays editable.')}</strong></div><div><span className="mono">03 / {t('MAKE THE FILE')}</span><strong>{t('Render an MP4 to download.')}</strong></div></section>
     <section className="landing-method" id="method"><div className="section-side"><span className="eyebrow"><span className="eyebrow-line"/>{t('THE WORKFLOW')}</span><h2 className="display">{t('A director’s desk,')}<br/>{t('not a prompt box.')}</h2><p>{t('Good explainers are built on decisions. Keep those decisions visible, deliberate, and yours.')}</p></div><div className="method-steps"><article><span className="mono">01</span><div><h3>{t('Find the story spine')}</h3><p>{t('Set the topic, shape the script, name the hook and takeaway.')}</p></div><ArrowRight size={17}/></article><article><span className="mono">02</span><div><h3>{t('Direct each beat')}</h3><p>{t('Choose a visual language, then refine narration, framing, movement, and sound.')}</p></div><ArrowRight size={17}/></article><article><span className="mono">03</span><div><h3>{t('Take it to picture')}</h3><p>{t('Generate a first pass, edit it into shape, then render a downloadable MP4.')}</p></div><ArrowRight size={17}/></article></div></section>
-    <section className="landing-deliverables" id="deliverables"><div className="deliverable-art"><div className="mini-frame"><span className="mono">{t('SHOT / MEDIUM')}</span><div className="little-stick"><i/><i/><i/><i/></div><div className="mini-sun"/></div><div className="deliverable-tag mono">{t('VISUAL METAPHOR')}<br/><b>{t('THE IDEA, MADE VISIBLE')}</b></div></div><div><span className="eyebrow"><span className="eyebrow-line"/>{t('FROM IDEA TO EXPORT')}</span><h2 className="display">{t('A working storyboard')}<br/>{t('with a real finish line.')}</h2><p>{t('Nothing gets flattened into a one-shot output. Your script, scenes, style, sound and timing remain in a production-ready project you can keep refining.')}</p><button className="btn btn-primary" onClick={()=>user?onStudio():onLocation('/sign-up')} data-testid="button-build-storyboard">{t('Build a storyboard')} <ArrowRight size={15}/></button></div></section>
-    <section className="landing-account"><div><Shield size={20}/><span className="mono">{t('ACCOUNT BOUNDARIES')}</span></div><h2>{t('Private by design.')}<br/><em>{t('Clear when it matters.')}</em></h2><p>{t('Sign in to work on your own projects. Account access is username-based; an administrator can issue a one-time reset password if you ever lose yours. You’ll choose a new password immediately after signing in.')}</p><button className="text-link" onClick={()=>onLocation(user?'/settings':'/sign-up')} data-testid="link-account-details">{t(user?'Manage account':'Create your account')} <ArrowRight size={14}/></button></section>
-    <footer className="landing-footer"><span>STICKMAN / DIRECTOR</span><span className="mono">{t('IDEAS INTO FRAME-BY-FRAME DIRECTION')}</span><button onClick={()=>onLocation('/sign-in')} data-testid="link-footer-sign-in">{t('Sign in')} <ArrowRight size={13}/></button></footer>
+    <section className="landing-deliverables" id="deliverables"><div className="deliverable-art"><div className="mini-frame"><span className="mono">{t('SHOT / MEDIUM')}</span><div className="little-stick"><i/><i/><i/><i/></div><div className="mini-sun"/></div><div className="deliverable-tag mono">{t('VISUAL METAPHOR')}<br/><b>{t('THE IDEA, MADE VISIBLE')}</b></div></div><div><span className="eyebrow"><span className="eyebrow-line"/>{t('FROM IDEA TO EXPORT')}</span><h2 className="display">{t('A working storyboard')}<br/>{t('with a real finish line.')}</h2><p>{t('Nothing gets flattened into a one-shot output. Your script, scenes, style, sound and timing remain in a production-ready project you can keep refining.')}</p>{user?<button className="btn btn-primary" onClick={onStudio} data-testid="button-build-storyboard">{t('Build a storyboard')} <ArrowRight size={15}/></button>:<a className="btn btn-primary" href={TELEGRAM_LAUNCH_URL} data-testid="button-build-storyboard">{t('Build in Telegram')} <ArrowRight size={15}/></a>}</div></section>
+    <section className="landing-account"><div><Shield size={20}/><span className="mono">{t('ACCOUNT BOUNDARIES')}</span></div><h2>{t('Private by design.')}<br/><em>{t('Clear when it matters.')}</em></h2><p>{t('Sign in with your verified Telegram identity. Your Telegram account stays linked to your projects, and administrator access is tied to its stable Telegram user ID.')}</p>{user?<button className="text-link" onClick={()=>onLocation('/settings')} data-testid="link-account-details">{t('Manage account')} <ArrowRight size={14}/></button>:<a className="text-link" href={TELEGRAM_LAUNCH_URL} data-testid="link-account-details">{t('Open your Telegram account')} <ArrowRight size={14}/></a>}</section>
+    <footer className="landing-footer"><span>STICKMAN / DIRECTOR</span><span className="mono">{t('IDEAS INTO FRAME-BY-FRAME DIRECTION')}</span><a href={TELEGRAM_LAUNCH_URL} data-testid="link-footer-sign-in">{t('Open in Telegram')} <ArrowRight size={13}/></a></footer>
   </div>;
-}
-
-function AuthPage({mode,locale,onSuccess}:{mode:'login'|'signup';locale:LanguageCode;onSuccess:(user:SessionUser)=>void}) {
-  const t=translateActive;
-  const [,setLocation]=useLocation();
-  const signup=useSignUp(); const login=useLogIn(); const isSignup=mode==='signup';
-  const [fullName,setFullName]=useState('');const [username,setUsername]=useState('');const [password,setPassword]=useState('');const [bootstrapToken,setBootstrapToken]=useState('');const [contentLanguage,setContentLanguage]=useState<LanguageCode>(locale);const [error,setError]=useState('');
-  const pending=signup.isPending||login.isPending;
-  const submit=(e:FormEvent)=>{e.preventDefault();setError('');if(password.length<(isSignup?6:1)){setError(t(isSignup?'Choose a fresh password with at least 6 characters.':'Enter your password.'));return;}
-    if(isSignup)signup.mutate({data:{fullName:fullName.trim(),username:username.trim(),password,locale,contentLanguage,...(bootstrapToken.trim()?{bootstrapToken:bootstrapToken.trim()}:{})}},{onSuccess:u=>{setPassword('');setBootstrapToken('');onSuccess(u);},onError:e=>setError(errorText(e))});
-    else login.mutate({data:{username:username.trim(),password}},{onSuccess:u=>{setPassword('');onSuccess(u);},onError:e=>setError(errorText(e))});
-  };
-  return <div className="auth-page"><div className="auth-illustration"><button className="auth-mark" onClick={()=>setLocation('/')} data-testid="button-auth-back"><ArrowLeft size={16}/> {t('Back')}</button><div className="auth-art"><span className="mono">{t('TAKE ONE / YOUR STORY')}</span><div className="auth-sun"/><div className="auth-stick"><i/><i/><i/><i/></div><div className="auth-horizon"/></div><span className="mono auth-art-note">{t('A blank frame is an invitation.')}</span></div><div className="auth-form-side"><div className="auth-form-wrap"><button className="auth-form-back" type="button" onClick={()=>setLocation('/')} data-testid="button-auth-back-mobile"><ArrowLeft size={15}/>{t('Back to home')}</button><div className="auth-language"><LanguageSwitcher/></div><div className="eyebrow"><span className="eyebrow-line"/>{t("THE DIRECTOR'S DESK")}</div><h1 className="display">{t(isSignup?'Make room for your idea.':'Back to the board.')}</h1><p className="auth-intro">{t(isSignup?'Create a private workspace and start shaping your first storyboard.':'Sign in to continue directing your projects.')}</p><form className="form-stack" onSubmit={submit} autoComplete="on">
-    {isSignup&&<label>{t('Full name')}<input data-testid="input-full-name" autoComplete="name" required maxLength={120} value={fullName} onChange={e=>setFullName(e.target.value)} placeholder={t('Your name')}/></label>}
-    {isSignup&&<label className="signup-content-language">{t('Default video content language')}<select data-testid="select-signup-content-language" value={contentLanguage} onChange={e=>setContentLanguage(e.target.value as LanguageCode)}><option value="en">English</option><option value="am">አማርኛ</option><option value="ar">العربية</option></select></label>}
-    <label>{t('Username')}<input data-testid="input-username" autoComplete="username" required minLength={3} maxLength={32} pattern="[a-zA-Z0-9_]+" value={username} onChange={e=>setUsername(e.target.value)} placeholder={t('letters, numbers, underscore')}/></label>
-    <PasswordField label="Password" testId="input-password" autoComplete={isSignup?'new-password':'current-password'} minLength={isSignup?6:1} value={password} onChange={setPassword} placeholder={isSignup?'At least 6 characters':'Your password'} helper={isSignup?'Choose a new password; never reuse a temporary reset password.':undefined}/>
-    {isSignup&&<details className="bootstrap-details"><summary>{t('Have an administrator setup token?')}</summary><label>{t('Optional bootstrap token')}<input data-testid="input-bootstrap-token" type="password" autoComplete="off" maxLength={256} value={bootstrapToken} onChange={e=>setBootstrapToken(e.target.value)} placeholder={t('Leave blank unless provided')}/></label><small>{t('Only use a token from your workspace administrator.')}</small></details>}
-    {error&&<div className="form-error" role="alert" data-testid="status-auth-error">{error}</div>}
-    <button className="btn btn-primary form-submit" data-testid="button-auth-submit" disabled={pending}>{pending?t('Working…'):t(isSignup?'Create account':'Sign in')} <ArrowRight size={16}/></button>
-    </form><div className="auth-recovery"><KeyRound size={15}/><p>{t('Username-only accounts cannot recover by email. Ask an administrator for a one-time temporary password; you must change it after signing in.')}</p></div><div className="auth-switch">{t(isSignup?'Already have an account?':'New to the studio?')} <button type="button" onClick={()=>setLocation(isSignup?'/sign-in':'/sign-up')} data-testid={isSignup?'link-switch-sign-in':'link-switch-sign-up'}>{t(isSignup?'Sign in':'Create an account')}</button></div></div></div></div>;
 }
 
 type ActionDialogConfig = {
@@ -310,7 +376,7 @@ function Editor({user,projects,projectsLoading,projectsError,retryProjects,curre
   if(!project)return <div className="editor-page fade-in"><div className="page-heading"><div><PageBack onClick={goBackToProjects} label="Back to projects"/><div className="eyebrow"><span className="eyebrow-line"/>{t('YOUR PRIVATE STUDIO')}</div><h1 className="display">{t('Start with a blank frame.')}</h1><p className="page-subtitle">{t('Create a project to begin directing.')}</p></div><button className="btn btn-primary" data-testid="button-create-first-project" disabled={create.isPending} onClick={newProject}><Plus size={15}/>{t('New project')}</button></div>{projects.length===0&&<div className="empty-board"><div className="empty-sketch"><div className="sketch-sun"/><div className="sketch-horizon"/><div className="sketch-person"><i/><i/><i/><i/></div></div><span className="mono empty-label">{t('YOUR STUDIO IS READY')}</span><h3>{t('Bring the first idea in.')}</h3><p>{t('Projects are private to your account and editable whenever you return.')}</p><button className="btn btn-primary" data-testid="button-create-first-project-empty" onClick={newProject}><Plus size={15}/>{t('Create a project')}</button><button className="text-link" data-testid="link-browse-projects-empty" onClick={onProjects}>{t('View projects')} <ArrowRight size={13}/></button></div>}</div>;
   const total=project.scenes.reduce((n,s)=>n+s.seconds,0);
   return <div className="editor-page fade-in">
-    <div className="page-heading"><div><PageBack onClick={goBackToProjects} label="Back to projects"/><div className="eyebrow"><span className="eyebrow-line"/>{t('PROJECT WORKSPACE')} <span className="eyebrow-id mono">{project.id.slice(0,7).toUpperCase()}</span></div><input className="project-title display" data-testid="input-project-title" value={project.title} onChange={e=>patch({title:e.target.value})} aria-label={t('Project title')}/><p className="page-subtitle">{t('Turn the rough thought into a shootable story.')}</p></div><div className="heading-actions"><div className="heading-stamp"><span className="stamp-dot"/><span className="mono">{t('PRIVATE PROJECT')} · {user.username}</span></div><button className="btn btn-outline" data-testid="button-new-project" disabled={create.isPending} onClick={newProject}><Plus size={14}/>{t('New')}</button></div></div>
+    <div className="page-heading"><div><PageBack onClick={goBackToProjects} label="Back to projects"/><div className="eyebrow"><span className="eyebrow-line"/>{t('PROJECT WORKSPACE')} <span className="eyebrow-id mono">{project.id.slice(0,7).toUpperCase()}</span></div><input className="project-title display" data-testid="input-project-title" value={project.title} onChange={e=>patch({title:e.target.value})} aria-label={t('Project title')}/><p className="page-subtitle">{t('Turn the rough thought into a shootable story.')}</p></div><div className="heading-actions"><div className="heading-stamp"><span className="stamp-dot"/><span className="mono">{t('PRIVATE PROJECT')} · @{user.telegramUsername ?? user.telegramUserId}</span></div><button className="btn btn-outline" data-testid="button-new-project" disabled={create.isPending} onClick={newProject}><Plus size={14}/>{t('New')}</button></div></div>
     <div className="editor-grid"><section className="left-column">
       <div className="panel idea-panel"><div className="section-head"><div className="section-index mono">01</div><div><h2>{t('Start with the idea')}</h2><p>{t('Give the story a point of view.')}</p></div><div className="tabs"><button className={activeTab==='idea'?'tab active':'tab'} data-testid="tab-project-idea" onClick={()=>setActiveTab('idea')}>{t('Idea')}</button><button className={activeTab==='script'?'tab active':'tab'} data-testid="tab-project-script" onClick={()=>setActiveTab('script')}>{t('Script')}</button></div></div>
         {activeTab==='idea'?<div className="field-wrap"><label className="field-label" htmlFor="topic">{t('What are you explaining?')}</label><textarea id="topic" data-testid="input-project-topic" className="idea-input" maxLength={2000} placeholder={t('For example: why your phone battery drains faster in the cold…')} value={project.topic} onChange={e=>patch({topic:e.target.value})}/><div className="field-foot"><span>{t('One clear sentence is plenty to begin.')}</span><span className="mono">{project.topic.length} / 2000</span></div></div>:<div className="field-wrap"><label className="field-label" htmlFor="script">{t('Your narration or working script')}</label><textarea id="script" data-testid="input-project-script" className="idea-input script-input" maxLength={20000} placeholder={t('Paste a script, rough notes, or a voiceover draft…')} value={project.script} onChange={e=>patch({script:e.target.value})}/><div className="field-foot"><span>{t('Use this as source material for your storyboard.')}</span><span className="mono">{project.script.length} {t('chars')}</span></div></div>}
@@ -408,9 +474,7 @@ function SettingsPage({user,notify,onBack}:{user:SessionUser;notify:(s:string)=>
   const connectionsQuery=useListSocialConnections({query:{queryKey:[...getListSocialConnectionsQueryKey(),user.id]}});
   const saveSocialProfile=useUpdateSocialProviderProfile();
   const disconnectSocial=useDisconnectSocialAccount();
-  const change=useChangePassword();
   const savePreferences=useUpdateUserPreferences();
-  const [currentPassword,setCurrentPassword]=useState('');const [newPassword,setNewPassword]=useState('');const [confirmation,setConfirmation]=useState('');const [error,setError]=useState('');
   useEffect(()=>{
     const url=new URL(window.location.href);
     const result=url.searchParams.get('social');
@@ -426,7 +490,6 @@ function SettingsPage({user,notify,onBack}:{user:SessionUser;notify:(s:string)=>
     url.searchParams.delete('message');
     window.history.replaceState({},'',`${url.pathname}${url.search}${url.hash}`);
   },[]);
-  const submit=(e:FormEvent)=>{e.preventDefault();setError('');if(newPassword.length<6){setError(t('Use at least 6 characters for your new password.'));return;}if(newPassword!==confirmation){setError(t('The new passwords do not match.'));return;}change.mutate({data:{currentPassword,newPassword}},{onSuccess:()=>{setCurrentPassword('');setNewPassword('');setConfirmation('');cache.invalidateQueries({queryKey:getGetCurrentUserQueryKey()});notify('Password changed');},onError:e=>setError(errorText(e))});};
   const persistLanguages=(nextLocale:LanguageCode,nextContentLanguage:LanguageCode)=>{
     const previous=locale;
     setLocale(nextLocale);
@@ -442,11 +505,9 @@ function SettingsPage({user,notify,onBack}:{user:SessionUser;notify:(s:string)=>
   };
   const status=providers.data as SocialProviderStatus[]|undefined;
   const connections=(connectionsQuery.data??[]) as SocialConnection[];
-  return <div className="settings-page fade-in"><div className="library-heading"><div><PageBack onClick={onBack} label="Back to studio"/><div className="eyebrow"><span className="eyebrow-line"/>{t('ACCOUNT & ACCESS')}</div><h1 className="display">{t('Settings')}<span className="heading-period">.</span></h1><p>{t('Keep account access clear and connected services honest.')}</p></div></div>
-    <section className="settings-panel profile-panel"><div className="settings-icon"><UserRound size={20}/></div><div className="settings-panel-content"><span className="mono settings-label">{t('PROFILE')}</span><h2>{t('Your account')}</h2><div className="profile-grid"><div><small>{t('FULL NAME')}</small><strong data-testid="text-profile-full-name">{user.fullName}</strong></div><div><small>{t('USERNAME')}</small><strong data-testid="text-profile-username">@{user.username}</strong></div><div><small>{t('ROLE')}</small><strong data-testid="text-profile-role">{t(user.role)}</strong></div></div></div></section>
+  return <div className="settings-page fade-in"><div className="library-heading"><div><PageBack onClick={onBack} label="Back to studio"/><div className="eyebrow"><span className="eyebrow-line"/>{t('ACCOUNT & ACCESS')}</div><h1 className="display">{t('Settings')}<span className="heading-period">.</span></h1><p>{t('Your account is linked to your verified Telegram identity.')}</p></div></div>
+    <section className="settings-panel profile-panel"><div className="settings-icon"><UserRound size={20}/></div><div className="settings-panel-content"><span className="mono settings-label">{t('TELEGRAM ACCOUNT')}</span><h2>{t('Your account')}</h2><div className="profile-grid"><div><small>{t('FULL NAME')}</small><strong data-testid="text-profile-full-name">{user.fullName}</strong></div><div><small>{t('TELEGRAM ID')}</small><strong data-testid="text-profile-telegram-id">{user.telegramUserId}</strong></div><div><small>{t('TELEGRAM USERNAME')}</small><strong data-testid="text-profile-telegram-username">{user.telegramUsername ? `@${user.telegramUsername}` : t('Not set')}</strong></div><div><small>{t('ROLE')}</small><strong data-testid="text-profile-role">{t(user.role)}</strong></div></div></div></section>
     <section className="settings-panel"><div className="settings-icon"><Layers3 size={20}/></div><div className="settings-panel-content"><span className="mono settings-label">{t('LANGUAGE PREFERENCES')}</span><h2>{t('Language')}</h2><p className="settings-copy">{t('Choose an interface language and a default language for new video content. Each project can use a different content language.')}</p><div className="language-preference-grid"><label>{t('App language')}<select data-testid="select-account-locale" value={locale} disabled={savePreferences.isPending} onChange={e=>persistLanguages(e.target.value as LanguageCode,user.contentLanguage)}><option value="en">English</option><option value="am">አማርኛ</option><option value="ar">العربية</option></select></label><label>{t('Default video content language')}<select data-testid="select-default-content-language" value={user.contentLanguage} disabled={savePreferences.isPending} onChange={e=>persistLanguages(locale,e.target.value as LanguageCode)}><option value="en">English</option><option value="am">አማርኛ</option><option value="ar">العربية</option></select></label></div>{savePreferences.isPending&&<small className="language-saving">{t('Saving language preferences…')}</small>}</div></section>
-    {user.mustChangePassword&&<div className="must-change-notice" role="status" data-testid="status-password-change-required"><KeyRound size={17}/><div><strong>A password change is required.</strong><span>Your administrator-issued temporary password is one-time use. Choose a new password below.</span></div></div>}
-    <section className="settings-panel"><div className="settings-icon"><LockKeyhole size={20}/></div><div className="settings-panel-content"><span className="mono settings-label">{t('PASSWORD')}</span><h2>{t('Change your password')}</h2><p className="settings-copy">{t('Choose a unique password with at least 6 characters. Passwords are never stored in your browser.')}</p><form className="password-form" onSubmit={submit}><PasswordField label="Current password" testId="input-current-password" autoComplete="current-password" value={currentPassword} onChange={setCurrentPassword}/><PasswordField label="New password" testId="input-new-password" autoComplete="new-password" minLength={6} value={newPassword} onChange={setNewPassword}/><PasswordField label="Confirm new password" testId="input-confirm-password" autoComplete="new-password" minLength={6} value={confirmation} onChange={setConfirmation}/>{error&&<div className="form-error" role="alert" data-testid="status-password-error">{error}</div>}<button className="btn btn-primary" data-testid="button-change-password" disabled={change.isPending}>{change.isPending?t('Updating…'):t('Update password')} <ArrowRight size={15}/></button></form></div></section>
     <section className="settings-panel social-panel"><div className="settings-icon"><Layers3 size={20}/></div><div className="settings-panel-content"><span className="mono settings-label">{t('PUBLISHING CONNECTIONS')}</span><h2>{t('Social accounts')}</h2><p className="settings-copy">{t('Connect YouTube, TikTok, and Facebook through their official authorization pages. Profile links remain references only. Provider developer apps and any required review must be set up before connecting.')}</p>{providers.isLoading?<div className="loading-skeleton compact-skeleton" data-testid="status-social-loading"><i/><i/></div>:providers.isError?<div className="error-panel compact-error" role="alert" data-testid="status-social-error"><p>{t('Provider status is unavailable right now.')}</p><button className="text-link" data-testid="button-retry-social" onClick={()=>providers.refetch()}>{t('Retry status')} <ArrowRight size={13}/></button></div>:<div className="provider-list">{(status??[]).map(provider=><ProviderRow key={provider.provider} provider={provider} saving={saveSocialProfile.isPending} onSave={persistSocialProfile} onConnect={startSocialConnect}/>)}</div>}
       <div className="connected-social-accounts">
         <div className="connected-social-heading"><span className="mono">{t('AUTHORIZED ACCOUNTS')}</span><button type="button" className="text-link" onClick={()=>{connectionsQuery.refetch();providers.refetch();}}>{t('Refresh')} <ArrowRight size={12}/></button></div>
@@ -454,7 +515,6 @@ function SettingsPage({user,notify,onBack}:{user:SessionUser;notify:(s:string)=>
         <small className="connected-social-note">{t('Disconnect removes this account from the app. Provider revocation is requested where supported; remove the app in provider settings if access remains.')}</small>
       </div>
     </div></section>
-    <div className="recovery-note"><Shield size={17}/><p><strong>Lost your password?</strong> Username-only accounts cannot self-recover by email. Ask an administrator to issue a one-time temporary password, then change it after signing in.</p></div>
   </div>;
 }
 function ProviderRow({provider,saving,onSave,onConnect}:{provider:SocialProviderStatus;saving:boolean;onSave:(provider:Exclude<SocialProviderStatus['provider'],'facebook'>,profileUrl:string|null)=>void;onConnect:(provider:'youtube'|'tiktok'|'facebook')=>void}) {
@@ -480,18 +540,34 @@ function ProviderRow({provider,saving,onSave,onConnect}:{provider:SocialProvider
   </div>;
 }
 
-function AdminPage({userId,notify,onBack}:{userId:string;notify:(s:string)=>void;onBack:()=>void}) {
+function AdminPage({notify,onBack}:{notify:(s:string)=>void;onBack:()=>void}) {
   const t=translateActive;
-  const query=useListAdminUsers({query:{queryKey:getListAdminUsersQueryKey()}});const role=useUpdateUserRole();const reset=useResetUserPassword();const cache=useQueryClient();
-  const [temporary,setTemporary]=useState<{id:string;username:string;password:string}|null>(null);
-  const [dialog,setDialog]=useState<ActionDialogConfig|null>(null);
+  const query=useListAdminUsers({query:{queryKey:getListAdminUsersQueryKey()}});
+  const cutover=useRunTelegramDataCutover();
+  const cache=useQueryClient();
+  const [cutoverResult,setCutoverResult]=useState<DataCutoverResult|null>(null);
   const users=(query.data??[]) as AdminUser[];
-  const setRole=(u:AdminUser,next:'admin'|'user')=>{const removingSelf=u.id===userId&&next==='user';setDialog({title:removingSelf?'Remove your admin access?':t('Change @{{username}}’s role?',{username:u.username}),message:removingSelf?'You will leave the admin desk after this change. The server will prevent removing the last administrator.':t('This changes @{{username}} from {{currentRole}} to {{nextRole}}.',{username:u.username,currentRole:t(u.role),nextRole:t(next)}),confirmLabel:next==='admin'?'Make administrator':'Change to user',tone:next==='user'?'danger':undefined,onConfirm:()=>role.mutate({id:u.id,data:{role:next}},{onSuccess:()=>{cache.invalidateQueries({queryKey:getListAdminUsersQueryKey()});notify('Account role updated');},onError:e=>notify(errorText(e))})});};
-  const resetPass=(u:AdminUser)=>setDialog({title:'Issue a temporary password?',message:t('A one-time password for @{{username}} will be displayed once. Their existing sessions will be signed out.',{username:u.username}),confirmLabel:'Issue password',onConfirm:()=>reset.mutate({id:u.id},{onSuccess:r=>{cache.invalidateQueries({queryKey:getListAdminUsersQueryKey()});setTemporary({id:u.id,username:r.username,password:r.temporaryPassword});},onError:e=>notify(errorText(e))})});
-  return <div className="admin-page fade-in"><div className="library-heading"><div><PageBack onClick={onBack} label="Back to settings"/><div className="eyebrow"><span className="eyebrow-line"/>{t('RESTRICTED · ADMINISTRATORS ONLY')}</div><h1 className="display">{t('Admin desk')}<span className="heading-period">.</span></h1><p>{t('Manage account roles and issue one-time password resets.')}</p></div><div className="admin-shield"><Shield size={18}/> {t('ADMIN ACCESS')}</div></div>
-    {temporary&&<div className="temporary-password" role="alert" data-testid="status-temporary-password"><div><span className="mono">{t('ONE-TIME TEMPORARY PASSWORD')} · @{temporary.username}</span><strong>{temporary.password}</strong><small>{t('Share securely with this user. This password is not saved and will disappear if you leave this page.')}</small></div><button className="btn btn-outline" data-testid="button-dismiss-temporary-password" onClick={()=>setTemporary(null)}><ArrowLeft size={14}/>{t('Back to admin desk')}</button></div>}
-    {query.isLoading?<div className="loading-skeleton" data-testid="status-admin-loading"><i/><i/><i/></div>:query.isError?<div className="error-panel" role="alert" data-testid="status-admin-error"><h2>{t('Accounts did not load.')}</h2><p>{t('Admin account data could not be retrieved.')}</p><button className="btn btn-outline" data-testid="button-retry-admin" onClick={()=>query.refetch()}>{t('Try again')}</button></div>:<div className="admin-table-wrap"><div className="admin-table-heading"><span className="mono">{users.length} {t('ACCOUNTS')}</span><span className="mono">{t('USERNAME-BASED ACCESS')}</span></div><div className="admin-table"><div className="admin-row admin-head"><span>{t('ACCOUNT')}</span><span>{t('PROJECTS')}</span><span>{t('STATUS')}</span><span>{t('ROLE & ACTIONS')}</span></div>{users.map(u=><div className="admin-row" key={u.id} data-testid={`row-admin-user-${u.id}`}><div className="admin-account"><span className="avatar">{initials(u.fullName)}</span><div><strong data-testid={`text-admin-name-${u.id}`}>{u.fullName}</strong><small>@{u.username} · {t('Joined')} {new Date(u.createdAt).toLocaleDateString()}</small></div></div><span className="admin-project-count" data-testid={`text-admin-project-count-${u.id}`}>{u.projectCount}</span><span className={`admin-user-state ${u.mustChangePassword?'pending':'active'}`} data-testid={`status-admin-password-${u.id}`}>{t(u.mustChangePassword?'Password change required':'Active')}</span><div className="admin-actions"><select data-testid={`select-user-role-${u.id}`} value={u.role} aria-label={`${t('Role for')} ${u.username}`} onChange={e=>setRole(u,e.target.value as 'admin'|'user')} disabled={role.isPending}><option value="user">{t('User')}</option><option value="admin">{t('Admin')}</option></select><button className="btn btn-outline reset-user-button" data-testid={`button-reset-password-${u.id}`} disabled={reset.isPending} onClick={()=>resetPass(u)}><KeyRound size={13}/>{reset.isPending?t('Issuing…'):t('Issue reset')}</button></div></div>)}</div></div>}
-    <div className="admin-footnote"><LockKeyhole size={15}/><span>{t('Temporary passwords are displayed once in this session only. Ask users to change them immediately.')}</span></div><ActionDialog config={dialog} onClose={()=>setDialog(null)}/>
+  const runCutover=()=>{
+    if(!window.confirm(t('Permanently remove every existing account, project, rendered video, stored MP4, and social publishing connection? This cannot be undone.')))return;
+    cutover.mutate(undefined,{
+      onSuccess:result=>{
+        setCutoverResult(result);
+        cache.invalidateQueries({queryKey:getListAdminUsersQueryKey()});
+        cache.invalidateQueries({queryKey:getListProjectsQueryKey()});
+        cache.invalidateQueries({queryKey:getListDownloadedVideosQueryKey()});
+        notify(t('Legacy data cutover completed.'));
+      },
+      onError:error=>{
+        const data=(error as {data?:DataCutoverResult}).data;
+        if(data?.failedFiles)setCutoverResult(data);
+        notify(errorText(error));
+      },
+    });
+  };
+  return <div className="admin-page fade-in"><div className="library-heading"><div><PageBack onClick={onBack} label="Back to settings"/><div className="eyebrow"><span className="eyebrow-line"/>{t('RESTRICTED · ADMINISTRATORS ONLY')}</div><h1 className="display">{t('Admin desk')}<span className="heading-period">.</span></h1><p>{t('Review Telegram accounts and remove legacy account data.')}</p></div><div className="admin-shield"><Shield size={18}/> {t('ADMIN ACCESS')}</div></div>
+    {query.isLoading?<div className="loading-skeleton" data-testid="status-admin-loading"><i/><i/><i/></div>:query.isError?<div className="error-panel" role="alert" data-testid="status-admin-error"><h2>{t('Accounts did not load.')}</h2><p>{t('Admin account data could not be retrieved.')}</p><button className="btn btn-outline" data-testid="button-retry-admin" onClick={()=>query.refetch()}>{t('Try again')}</button></div>:<div className="admin-table-wrap"><div className="admin-table-heading"><span className="mono">{users.length} {t('TELEGRAM ACCOUNTS')}</span><span className="mono">{t('ROLE IS ID-BOUND')}</span></div><div className="admin-table"><div className="admin-row admin-head"><span>{t('ACCOUNT')}</span><span>{t('TELEGRAM USER ID')}</span><span>{t('PROJECTS')}</span><span>{t('ROLE')}</span></div>{users.map(u=><div className="admin-row" key={u.id} data-testid={`row-admin-user-${u.id}`}><div className="admin-account"><span className="avatar">{initials(u.fullName)}</span><div><strong data-testid={`text-admin-name-${u.id}`}>{u.fullName}</strong><small>{u.telegramUsername?`@${u.telegramUsername}`:t('Telegram user')} · {t('Joined')} {new Date(u.createdAt).toLocaleDateString()}</small></div></div><span className="mono">{u.telegramUserId}</span><span className="admin-project-count" data-testid={`text-admin-project-count-${u.id}`}>{u.projectCount}</span><span className={`admin-user-state ${u.role==='admin'?'active':''}`}>{t(u.role)}</span></div>)}</div></div>}
+    <section className="settings-panel cutover-panel"><div className="settings-icon"><Trash2 size={20}/></div><div className="settings-panel-content"><span className="mono settings-label">{t('ONE-TIME LEGACY CLEANUP')}</span><h2>{t('Remove existing user data')}</h2><p className="settings-copy">{t('This permanently deletes previous accounts and sessions, every project and rendered-video record, stored MP4 files, and connected social publishing accounts. Your current Telegram administrator account is kept. If any MP4 cannot be deleted, the database records are retained and the failed file paths are shown so you can retry.')}</p><button type="button" className="btn btn-primary" data-testid="button-run-data-cutover" onClick={runCutover} disabled={cutover.isPending}>{cutover.isPending?t('Removing legacy data…'):t('Run the data cutover')} <Trash2 size={15}/></button></div></section>
+    {cutoverResult&&<section className={`cutover-result ${cutoverResult.failedFiles.length?'failed':'success'}`} role="status" data-testid="status-data-cutover"><strong>{cutoverResult.failedFiles.length?t('Cutover incomplete'):t('Cutover complete')}</strong><p>{t('Accounts removed')}: {cutoverResult.removedAccounts} · {t('Projects removed')}: {cutoverResult.removedProjects} · {t('Video records removed')}: {cutoverResult.removedVideos} · {t('MP4 files removed')}: {cutoverResult.removedFiles}</p>{cutoverResult.error&&<p>{cutoverResult.error}</p>}{cutoverResult.failedFiles.length>0&&<ul>{cutoverResult.failedFiles.map(path=><li key={path}><code>{path}</code></li>)}</ul>}</section>}
   </div>;
 }
 

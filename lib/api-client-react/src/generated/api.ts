@@ -21,17 +21,15 @@ import type {
 
 import type {
   AdminUser,
+  DataCutoverResult,
   DownloadedVideo,
   ErrorResponse,
   HealthStatus,
   IdeaResearchInput,
   IdeaResearchResult,
-  LoginInput,
-  PasswordChangeInput,
   Project,
   ProjectInput,
   SessionUser,
-  SignUpInput,
   SocialConnection,
   SocialCreatorOptions,
   SocialProfileUrlInput,
@@ -39,9 +37,8 @@ import type {
   SocialPublishStatus,
   StoryboardDraft,
   StoryboardGenerateInput,
-  TemporaryPassword,
+  TelegramAuthInput,
   UserPreferencesInput,
-  UserRoleInput,
   VideoPublishInput,
   VideoPublishResponse,
   VideoRenderInput,
@@ -241,18 +238,18 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
 
 
 
-export const getSignUpUrl = () => {
+export const getAuthenticateTelegramUrl = () => {
 
 
 
 
-  return `/api/auth/signup`
+  return `/api/auth/telegram`
 }
 
 /**
- * @summary Create an account
+ * @summary Authenticate using verified Telegram Mini App data
  */
-export const signUp = async (signUpInput: SignUpInput, options?: Parameters<typeof customFetch>[1]): Promise<SessionUser> => {
+export const authenticateTelegram = async (telegramAuthInput: TelegramAuthInput, options?: Parameters<typeof customFetch>[1]): Promise<SessionUser> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -268,12 +265,12 @@ export const signUp = async (signUpInput: SignUpInput, options?: Parameters<type
     }
     return headers;
   };
-return customFetch<SessionUser>(getSignUpUrl(),
+return customFetch<SessionUser>(getAuthenticateTelegramUrl(),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(signUpInput)
+    body: JSON.stringify(telegramAuthInput)
   }
 );}
 
@@ -281,13 +278,13 @@ return customFetch<SessionUser>(getSignUpUrl(),
 
 
 
-export const getSignUpMutationKey = () => ['signUp'] as const;
+export const getAuthenticateTelegramMutationKey = () => ['authenticateTelegram'] as const;
 
-export const getSignUpMutationOptions = <TError = ErrorType<ErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signUp>>, TError,SignUpMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof signUp>>, TError,SignUpMutationVariables, TContext> => {
+export const getAuthenticateTelegramMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof authenticateTelegram>>, TError,AuthenticateTelegramMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof authenticateTelegram>>, TError,AuthenticateTelegramMutationVariables, TContext> => {
 
-const mutationKey = getSignUpMutationKey();
+const mutationKey = getAuthenticateTelegramMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -297,10 +294,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof signUp>>, SignUpMutationVariables> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof authenticateTelegram>>, AuthenticateTelegramMutationVariables> = (props) => {
           const {data} = props ?? {};
 
-          return  signUp(data,requestOptions)
+          return  authenticateTelegram(data,requestOptions)
         }
 
 
@@ -310,111 +307,23 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type SignUpMutationResult = NonNullable<Awaited<ReturnType<typeof signUp>>>
-    export type SignUpMutationBody = BodyType<SignUpInput>
-    export type SignUpMutationError = ErrorType<ErrorResponse>
-    export type SignUpMutationVariables = {data: BodyType<SignUpInput>}
+    export type AuthenticateTelegramMutationResult = NonNullable<Awaited<ReturnType<typeof authenticateTelegram>>>
+    export type AuthenticateTelegramMutationBody = BodyType<TelegramAuthInput>
+    export type AuthenticateTelegramMutationError = ErrorType<ErrorResponse>
+    export type AuthenticateTelegramMutationVariables = {data: BodyType<TelegramAuthInput>}
 
     /**
- * @summary Create an account
+ * @summary Authenticate using verified Telegram Mini App data
  */
-export const useSignUp = <TError = ErrorType<ErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signUp>>, TError,SignUpMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useAuthenticateTelegram = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof authenticateTelegram>>, TError,AuthenticateTelegramMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
-        Awaited<ReturnType<typeof signUp>>,
+        Awaited<ReturnType<typeof authenticateTelegram>>,
         TError,
-        SignUpMutationVariables,
+        AuthenticateTelegramMutationVariables,
         TContext
       > => {
-      return useMutation(getSignUpMutationOptions(options));
-    }
-
-export const getLogInUrl = () => {
-
-
-
-
-  return `/api/auth/login`
-}
-
-/**
- * @summary Sign in to an account
- */
-export const logIn = async (loginInput: LoginInput, options?: Parameters<typeof customFetch>[1]): Promise<SessionUser> => {
-
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<SessionUser>(getLogInUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(loginInput)
-  }
-);}
-
-
-
-
-
-export const getLogInMutationKey = () => ['logIn'] as const;
-
-export const getLogInMutationOptions = <TError = ErrorType<ErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof logIn>>, TError,LogInMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof logIn>>, TError,LogInMutationVariables, TContext> => {
-
-const mutationKey = getLogInMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof logIn>>, LogInMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  logIn(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type LogInMutationResult = NonNullable<Awaited<ReturnType<typeof logIn>>>
-    export type LogInMutationBody = BodyType<LoginInput>
-    export type LogInMutationError = ErrorType<ErrorResponse>
-    export type LogInMutationVariables = {data: BodyType<LoginInput>}
-
-    /**
- * @summary Sign in to an account
- */
-export const useLogIn = <TError = ErrorType<ErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof logIn>>, TError,LogInMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
-        Awaited<ReturnType<typeof logIn>>,
-        TError,
-        LogInMutationVariables,
-        TContext
-      > => {
-      return useMutation(getLogInMutationOptions(options));
+      return useMutation(getAuthenticateTelegramMutationOptions(options));
     }
 
 export const getLogOutUrl = () => {
@@ -567,94 +476,6 @@ export function useGetCurrentUser<TData = Awaited<ReturnType<typeof getCurrentUs
 
 
 
-
-export const getChangePasswordUrl = () => {
-
-
-
-
-  return `/api/auth/password`
-}
-
-/**
- * @summary Change the current account password
- */
-export const changePassword = async (passwordChangeInput: PasswordChangeInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
-
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<void>(getChangePasswordUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(passwordChangeInput)
-  }
-);}
-
-
-
-
-
-export const getChangePasswordMutationKey = () => ['changePassword'] as const;
-
-export const getChangePasswordMutationOptions = <TError = ErrorType<ErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changePassword>>, TError,ChangePasswordMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof changePassword>>, TError,ChangePasswordMutationVariables, TContext> => {
-
-const mutationKey = getChangePasswordMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changePassword>>, ChangePasswordMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  changePassword(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type ChangePasswordMutationResult = NonNullable<Awaited<ReturnType<typeof changePassword>>>
-    export type ChangePasswordMutationBody = BodyType<PasswordChangeInput>
-    export type ChangePasswordMutationError = ErrorType<ErrorResponse>
-    export type ChangePasswordMutationVariables = {data: BodyType<PasswordChangeInput>}
-
-    /**
- * @summary Change the current account password
- */
-export const useChangePassword = <TError = ErrorType<ErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changePassword>>, TError,ChangePasswordMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
-        Awaited<ReturnType<typeof changePassword>>,
-        TError,
-        ChangePasswordMutationVariables,
-        TContext
-      > => {
-      return useMutation(getChangePasswordMutationOptions(options));
-    }
 
 export const getUpdateUserPreferencesUrl = () => {
 
@@ -2420,109 +2241,20 @@ export function useListAdminUsers<TData = Awaited<ReturnType<typeof listAdminUse
 
 
 
-export const getUpdateUserRoleUrl = (id: string,) => {
+export const getRunTelegramDataCutoverUrl = () => {
 
 
 
 
-  return `/api/admin/users/${id}/role`
+  return `/api/admin/data-cutover`
 }
 
 /**
- * @summary Change an account role
+ * @summary Remove legacy account data and saved MP4 files
  */
-export const updateUserRole = async (id: string,
-    userRoleInput: UserRoleInput, options?: Parameters<typeof customFetch>[1]): Promise<AdminUser> => {
+export const runTelegramDataCutover = async ( options?: Parameters<typeof customFetch>[1]): Promise<DataCutoverResult> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<AdminUser>(getUpdateUserRoleUrl(id),
-  {
-    ...options,
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(userRoleInput)
-  }
-);}
-
-
-
-
-
-export const getUpdateUserRoleMutationKey = () => ['updateUserRole'] as const;
-
-export const getUpdateUserRoleMutationOptions = <TError = ErrorType<ErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateUserRole>>, TError,UpdateUserRoleMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof updateUserRole>>, TError,UpdateUserRoleMutationVariables, TContext> => {
-
-const mutationKey = getUpdateUserRoleMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateUserRole>>, UpdateUserRoleMutationVariables> = (props) => {
-          const {id,data} = props ?? {};
-
-          return  updateUserRole(id,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type UpdateUserRoleMutationResult = NonNullable<Awaited<ReturnType<typeof updateUserRole>>>
-    export type UpdateUserRoleMutationBody = BodyType<UserRoleInput>
-    export type UpdateUserRoleMutationError = ErrorType<ErrorResponse>
-    export type UpdateUserRoleMutationVariables = {id: string;data: BodyType<UserRoleInput>}
-
-    /**
- * @summary Change an account role
- */
-export const useUpdateUserRole = <TError = ErrorType<ErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateUserRole>>, TError,UpdateUserRoleMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
-        Awaited<ReturnType<typeof updateUserRole>>,
-        TError,
-        UpdateUserRoleMutationVariables,
-        TContext
-      > => {
-      return useMutation(getUpdateUserRoleMutationOptions(options));
-    }
-
-export const getResetUserPasswordUrl = (id: string,) => {
-
-
-
-
-  return `/api/admin/users/${id}/reset-password`
-}
-
-/**
- * @summary Create a one-time temporary password for an account
- */
-export const resetUserPassword = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<TemporaryPassword> => {
-
-  return customFetch<TemporaryPassword>(getResetUserPasswordUrl(id),
+  return customFetch<DataCutoverResult>(getRunTelegramDataCutoverUrl(),
   {
     ...options,
     method: 'POST'
@@ -2535,13 +2267,13 @@ export const resetUserPassword = async (id: string, options?: Parameters<typeof 
 
 
 
-export const getResetUserPasswordMutationKey = () => ['resetUserPassword'] as const;
+export const getRunTelegramDataCutoverMutationKey = () => ['runTelegramDataCutover'] as const;
 
-export const getResetUserPasswordMutationOptions = <TError = ErrorType<ErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetUserPassword>>, TError,ResetUserPasswordMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof resetUserPassword>>, TError,ResetUserPasswordMutationVariables, TContext> => {
+export const getRunTelegramDataCutoverMutationOptions = <TError = ErrorType<ErrorResponse | DataCutoverResult>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runTelegramDataCutover>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof runTelegramDataCutover>>, TError,void, TContext> => {
 
-const mutationKey = getResetUserPasswordMutationKey();
+const mutationKey = getRunTelegramDataCutoverMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -2551,10 +2283,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resetUserPassword>>, ResetUserPasswordMutationVariables> = (props) => {
-          const {id} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof runTelegramDataCutover>>, void> = () => {
 
-          return  resetUserPassword(id,requestOptions)
+
+          return  runTelegramDataCutover(requestOptions)
         }
 
 
@@ -2564,22 +2296,22 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type ResetUserPasswordMutationResult = NonNullable<Awaited<ReturnType<typeof resetUserPassword>>>
+    export type RunTelegramDataCutoverMutationResult = NonNullable<Awaited<ReturnType<typeof runTelegramDataCutover>>>
 
-    export type ResetUserPasswordMutationError = ErrorType<ErrorResponse>
-    export type ResetUserPasswordMutationVariables = {id: string}
+    export type RunTelegramDataCutoverMutationError = ErrorType<ErrorResponse | DataCutoverResult>
+
 
     /**
- * @summary Create a one-time temporary password for an account
+ * @summary Remove legacy account data and saved MP4 files
  */
-export const useResetUserPassword = <TError = ErrorType<ErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetUserPassword>>, TError,ResetUserPasswordMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useRunTelegramDataCutover = <TError = ErrorType<ErrorResponse | DataCutoverResult>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runTelegramDataCutover>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
-        Awaited<ReturnType<typeof resetUserPassword>>,
+        Awaited<ReturnType<typeof runTelegramDataCutover>>,
         TError,
-        ResetUserPasswordMutationVariables,
+        void,
         TContext
       > => {
-      return useMutation(getResetUserPasswordMutationOptions(options));
+      return useMutation(getRunTelegramDataCutoverMutationOptions(options));
     }
 

@@ -91,63 +91,22 @@ export const HealthCheckResponse = zod.object({
 
 
 /**
- * @summary Create an account
+ * @summary Authenticate using verified Telegram Mini App data
  */
-export const signUpBodyFullNameMax = 120;
-
-export const signUpBodyUsernameMin = 3;
-export const signUpBodyUsernameMax = 32;
-
-
-export const signUpBodyUsernameRegExp = new RegExp('^[a-zA-Z0-9_]+$');
-export const signUpBodyPasswordMin = 6;
-export const signUpBodyPasswordMax = 128;
-
-export const signUpBodyBootstrapTokenMax = 256;
+export const authenticateTelegramBodyInitDataMax = 8192;
 
 
 
-export const SignUpBody = zod.object({
-  "fullName": zod.string().min(1).max(signUpBodyFullNameMax),
-  "username": zod.string().min(signUpBodyUsernameMin).max(signUpBodyUsernameMax).regex(signUpBodyUsernameRegExp),
-  "password": zod.string().min(signUpBodyPasswordMin).max(signUpBodyPasswordMax),
-  "bootstrapToken": zod.string().max(signUpBodyBootstrapTokenMax).optional(),
-  "locale": zod.enum(['en', 'am', 'ar']).optional(),
-  "contentLanguage": zod.enum(['en', 'am', 'ar']).optional()
+export const AuthenticateTelegramBody = zod.object({
+  "initData": zod.string().min(1).max(authenticateTelegramBodyInitDataMax)
 })
 
-export const SignUpResponse = zod.object({
+export const AuthenticateTelegramResponse = zod.object({
   "id": zod.string().uuid(),
   "fullName": zod.string(),
-  "username": zod.string(),
+  "telegramUserId": zod.string(),
+  "telegramUsername": zod.string().nullable(),
   "role": zod.enum(['user', 'admin']),
-  "mustChangePassword": zod.boolean(),
-  "locale": zod.enum(['en', 'am', 'ar']),
-  "contentLanguage": zod.enum(['en', 'am', 'ar'])
-})
-
-
-/**
- * @summary Sign in to an account
- */
-export const logInBodyUsernameMin = 3;
-export const logInBodyUsernameMax = 32;
-
-export const logInBodyPasswordMax = 128;
-
-
-
-export const LogInBody = zod.object({
-  "username": zod.string().min(logInBodyUsernameMin).max(logInBodyUsernameMax),
-  "password": zod.string().min(1).max(logInBodyPasswordMax)
-})
-
-export const LogInResponse = zod.object({
-  "id": zod.string().uuid(),
-  "fullName": zod.string(),
-  "username": zod.string(),
-  "role": zod.enum(['user', 'admin']),
-  "mustChangePassword": zod.boolean(),
   "locale": zod.enum(['en', 'am', 'ar']),
   "contentLanguage": zod.enum(['en', 'am', 'ar'])
 })
@@ -165,30 +124,12 @@ export const LogOutResponse = zod.void()
 export const GetCurrentUserResponse = zod.object({
   "id": zod.string().uuid(),
   "fullName": zod.string(),
-  "username": zod.string(),
+  "telegramUserId": zod.string(),
+  "telegramUsername": zod.string().nullable(),
   "role": zod.enum(['user', 'admin']),
-  "mustChangePassword": zod.boolean(),
   "locale": zod.enum(['en', 'am', 'ar']),
   "contentLanguage": zod.enum(['en', 'am', 'ar'])
 })
-
-
-/**
- * @summary Change the current account password
- */
-export const changePasswordBodyCurrentPasswordMax = 128;
-
-export const changePasswordBodyNewPasswordMin = 6;
-export const changePasswordBodyNewPasswordMax = 128;
-
-
-
-export const ChangePasswordBody = zod.object({
-  "currentPassword": zod.string().min(1).max(changePasswordBodyCurrentPasswordMax),
-  "newPassword": zod.string().min(changePasswordBodyNewPasswordMin).max(changePasswordBodyNewPasswordMax)
-})
-
-export const ChangePasswordResponse = zod.void()
 
 
 /**
@@ -202,9 +143,9 @@ export const UpdateUserPreferencesBody = zod.object({
 export const UpdateUserPreferencesResponse = zod.object({
   "id": zod.string().uuid(),
   "fullName": zod.string(),
-  "username": zod.string(),
+  "telegramUserId": zod.string(),
+  "telegramUsername": zod.string().nullable(),
   "role": zod.enum(['user', 'admin']),
-  "mustChangePassword": zod.boolean(),
   "locale": zod.enum(['en', 'am', 'ar']),
   "contentLanguage": zod.enum(['en', 'am', 'ar'])
 })
@@ -1020,47 +961,25 @@ export const UpdateSocialProviderProfileResponse = zod.object({
 export const ListAdminUsersResponseItem = zod.object({
   "id": zod.string().uuid(),
   "fullName": zod.string(),
-  "username": zod.string(),
+  "telegramUserId": zod.string(),
+  "telegramUsername": zod.string().nullable(),
   "role": zod.enum(['user', 'admin']),
   "createdAt": zod.coerce.date(),
-  "projectCount": zod.number().int(),
-  "mustChangePassword": zod.boolean()
+  "projectCount": zod.number().int()
 })
 export const ListAdminUsersResponse = zod.array(ListAdminUsersResponseItem)
 
 
 /**
- * @summary Change an account role
+ * @summary Remove legacy account data and saved MP4 files
  */
-export const UpdateUserRoleParams = zod.object({
-  "id": zod.coerce.string().uuid()
-})
-
-export const UpdateUserRoleBody = zod.object({
-  "role": zod.enum(['user', 'admin'])
-})
-
-export const UpdateUserRoleResponse = zod.object({
-  "id": zod.string().uuid(),
-  "fullName": zod.string(),
-  "username": zod.string(),
-  "role": zod.enum(['user', 'admin']),
-  "createdAt": zod.coerce.date(),
-  "projectCount": zod.number().int(),
-  "mustChangePassword": zod.boolean()
-})
-
-
-/**
- * @summary Create a one-time temporary password for an account
- */
-export const ResetUserPasswordParams = zod.object({
-  "id": zod.coerce.string().uuid()
-})
-
-export const ResetUserPasswordResponse = zod.object({
-  "temporaryPassword": zod.string(),
-  "username": zod.string()
+export const RunTelegramDataCutoverResponse = zod.object({
+  "removedAccounts": zod.number().int(),
+  "removedProjects": zod.number().int(),
+  "removedVideos": zod.number().int(),
+  "removedFiles": zod.number().int(),
+  "failedFiles": zod.array(zod.string()),
+  "error": zod.string().optional()
 })
 
 

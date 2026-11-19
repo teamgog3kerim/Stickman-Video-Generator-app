@@ -11,9 +11,10 @@ import type { UserRole } from './userRole';
 export interface SessionUser {
   id: string;
   fullName: string;
-  username: string;
+  telegramUserId: string;
+  /** @nullable */
+  telegramUsername: string | null;
   role: UserRole;
-  mustChangePassword: boolean;
   locale: LanguageCode;
   contentLanguage: LanguageCode;
 }

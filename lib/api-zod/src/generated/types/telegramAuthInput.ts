@@ -6,7 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export interface TemporaryPassword {
-  temporaryPassword: string;
-  username: string;
+export interface TelegramAuthInput {
+  /**
+     * @minLength 1
+     * @maxLength 8192
+     */
+  initData: string;
 }

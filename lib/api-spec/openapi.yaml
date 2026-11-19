@@ -80,56 +80,32 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
-  /auth/signup:
+  /auth/telegram:
     post:
-      operationId: signUp
+      operationId: authenticateTelegram
       tags: [auth]
-      summary: Create an account
+      summary: Authenticate using verified Telegram Mini App data
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SignUpInput"
+              $ref: "#/components/schemas/TelegramAuthInput"
       responses:
-        "201":
-          description: Account created and signed in
+        "200":
+          description: Existing Telegram account signed in
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/SessionUser"
         "400":
-          description: Invalid account details
+          description: Telegram authentication data is invalid or expired
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-        "409":
-          description: Username already taken
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /auth/login:
-    post:
-      operationId: logIn
-      tags: [auth]
-      summary: Sign in to an account
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/LoginInput"
-      responses:
-        "200":
-          description: Signed-in account
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SessionUser"
-        "401":
-          description: Invalid username or password
+        "503":
+          description: Telegram authentication is not configured
           content:
             application/json:
               schema:
@@ -156,32 +132,6 @@ paths:
                 $ref: "#/components/schemas/SessionUser"
         "401":
           description: Not signed in
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /auth/password:
-    post:
-      operationId: changePassword
-      tags: [auth]
-      summary: Change the current account password
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/PasswordChangeInput"
-      responses:
-        "204":
-          description: Password changed
-        "400":
-          description: Invalid password
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "401":
-          description: Current password is incorrect
           content:
             application/json:
               schema:
@@ -721,62 +671,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-  /admin/users/{id}/role:
-    patch:
-      operationId: updateUserRole
-      tags: [admin]
-      summary: Change an account role
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UserRoleInput"
-      responses:
-        "200":
-          description: Updated account role
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AdminUser"
-        "400":
-          description: Invalid role change
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "403":
-          description: Administrator access required
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /admin/users/{id}/reset-password:
+  /admin/data-cutover:
     post:
-      operationId: resetUserPassword
+      operationId: runTelegramDataCutover
       tags: [admin]
-      summary: Create a one-time temporary password for an account
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      summary: Remove legacy account data and saved MP4 files
       responses:
         "200":
-          description: Temporary password, shown only in this response
+          description: Legacy data was removed
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TemporaryPassword"
+                $ref: "#/components/schemas/DataCutoverResult"
+        "502":
+          description: Some MP4 objects could not be removed; database records were retained
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataCutoverResult"
         "403":
           description: Administrator access required
           content:
@@ -923,41 +835,25 @@ components:
           format: uuid
         fullName:
           type: string
-        username:
+        telegramUserId:
           type: string
+        telegramUsername:
+          type: ["string", "null"]
         role:
           $ref: "#/components/schemas/UserRole"
-        mustChangePassword:
-          type: boolean
         locale:
           $ref: "#/components/schemas/LanguageCode"
         contentLanguage:
           $ref: "#/components/schemas/LanguageCode"
-      required: [id, fullName, username, role, mustChangePassword, locale, contentLanguage]
-    SignUpInput:
+      required: [id, fullName, telegramUserId, telegramUsername, role, locale, contentLanguage]
+    TelegramAuthInput:
       type: object
       properties:
-        fullName:
+        initData:
           type: string
           minLength: 1
-          maxLength: 120
-        username:
-          type: string
-          minLength: 3
-          maxLength: 32
-          pattern: "^[a-zA-Z0-9_]+$"
-        password:
-          type: string
-          minLength: 6
-          maxLength: 128
-        bootstrapToken:
-          type: string
-          maxLength: 256
-        locale:
-          $ref: "#/components/schemas/LanguageCode"
-        contentLanguage:
-          $ref: "#/components/schemas/LanguageCode"
-      required: [fullName, username, password]
+          maxLength: 8192
+      required: [initData]
     UserPreferencesInput:
       type: object
       properties:
@@ -966,30 +862,6 @@ components:
         contentLanguage:
           $ref: "#/components/schemas/LanguageCode"
       required: [locale, contentLanguage]
-    LoginInput:
-      type: object
-      properties:
-        username:
-          type: string
-          minLength: 3
-          maxLength: 32
-        password:
-          type: string
-          minLength: 1
-          maxLength: 128
-      required: [username, password]
-    PasswordChangeInput:
-      type: object
-      properties:
-        currentPassword:
-          type: string
-          minLength: 1
-          maxLength: 128
-        newPassword:
-          type: string
-          minLength: 6
-          maxLength: 128
-      required: [currentPassword, newPassword]
     CartoonCastMember:
       type: object
       properties:
@@ -1377,8 +1249,10 @@ components:
           format: uuid
         fullName:
           type: string
-        username:
+        telegramUserId:
           type: string
+        telegramUsername:
+          type: ["string", "null"]
         role:
           $ref: "#/components/schemas/UserRole"
         createdAt:
@@ -1386,28 +1260,30 @@ components:
           format: date-time
         projectCount:
           type: integer
-        mustChangePassword:
-          type: boolean
       required:
-          - id
-          - fullName
-          - username
-          - role
-          - createdAt
-          - projectCount
-          - mustChangePassword
-    UserRoleInput:
+        - id
+        - fullName
+        - telegramUserId
+        - telegramUsername
+        - role
+        - createdAt
+        - projectCount
+    DataCutoverResult:
       type: object
       properties:
-        role:
-          $ref: "#/components/schemas/UserRole"
-      required: [role]
-    TemporaryPassword:
-      type: object
-      properties:
-        temporaryPassword:
+        removedAccounts:
+          type: integer
+        removedProjects:
+          type: integer
+        removedVideos:
+          type: integer
+        removedFiles:
+          type: integer
+        failedFiles:
+          type: array
+          items:
+            type: string
+        error:
           type: string
-        username:
-          type: string
-      required: [temporaryPassword, username]
+      required: [removedAccounts, removedProjects, removedVideos, removedFiles, failedFiles]
 

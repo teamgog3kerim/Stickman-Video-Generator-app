@@ -1,13 +1,15 @@
 import { createInsertSchema } from "drizzle-zod";
-import { boolean, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { z } from "zod/v4";
 
 export const usersTable = pgTable("app_users", {
   id: uuid("id").defaultRandom().primaryKey(),
   fullName: text("full_name").notNull(),
-  username: text("username").notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
-  passwordSalt: text("password_salt").notNull(),
+  username: text("username").unique(),
+  passwordHash: text("password_hash"),
+  passwordSalt: text("password_salt"),
+  telegramUserId: text("telegram_user_id"),
+  telegramUsername: text("telegram_username"),
   role: text("role").$type<"user" | "admin">().notNull().default("user"),
   locale: text("locale").$type<"en" | "am" | "ar">().notNull().default("en"),
   contentLanguage: text("content_language").$type<"en" | "am" | "ar">().notNull().default("en"),
@@ -17,7 +19,7 @@ export const usersTable = pgTable("app_users", {
   isActive: boolean("is_active").notNull().default(true),
   mustChangePassword: boolean("must_change_password").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [uniqueIndex("app_users_telegram_user_id_idx").on(table.telegramUserId)]);
 
 export const insertUserSchema = createInsertSchema(usersTable).omit({
   id: true,

@@ -43,6 +43,13 @@
       "when": 1795088371053,
       "tag": "0005_high_paper_doll",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795089976174,
+      "tag": "0006_curly_quicksilver",
+      "breakpoints": true
     }
   ]
 }

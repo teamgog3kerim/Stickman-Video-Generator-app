@@ -10,9 +10,10 @@ import type { UserRole } from './userRole';
 export interface AdminUser {
   id: string;
   fullName: string;
-  username: string;
+  telegramUserId: string;
+  /** @nullable */
+  telegramUsername: string | null;
   role: UserRole;
   createdAt: Date;
   projectCount: number;
-  mustChangePassword: boolean;
 }

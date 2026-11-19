@@ -148,65 +148,25 @@ export const UserRole = {
 export interface SessionUser {
   id: string;
   fullName: string;
-  username: string;
+  telegramUserId: string;
+  /** @nullable */
+  telegramUsername: string | null;
   role: UserRole;
-  mustChangePassword: boolean;
   locale: LanguageCode;
   contentLanguage: LanguageCode;
 }
 
-export interface SignUpInput {
+export interface TelegramAuthInput {
   /**
      * @minLength 1
-     * @maxLength 120
+     * @maxLength 8192
      */
-  fullName: string;
-  /**
-     * @minLength 3
-     * @maxLength 32
-     * @pattern ^[a-zA-Z0-9_]+$
-     */
-  username: string;
-  /**
-     * @minLength 6
-     * @maxLength 128
-     */
-  password: string;
-  /** @maxLength 256 */
-  bootstrapToken?: string;
-  locale?: LanguageCode;
-  contentLanguage?: LanguageCode;
+  initData: string;
 }
 
 export interface UserPreferencesInput {
   locale: LanguageCode;
   contentLanguage: LanguageCode;
-}
-
-export interface LoginInput {
-  /**
-     * @minLength 3
-     * @maxLength 32
-     */
-  username: string;
-  /**
-     * @minLength 1
-     * @maxLength 128
-     */
-  password: string;
-}
-
-export interface PasswordChangeInput {
-  /**
-     * @minLength 1
-     * @maxLength 128
-     */
-  currentPassword: string;
-  /**
-     * @minLength 6
-     * @maxLength 128
-     */
-  newPassword: string;
 }
 
 export type CartoonCastMemberHairStyle = typeof CartoonCastMemberHairStyle[keyof typeof CartoonCastMemberHairStyle];
@@ -609,19 +569,20 @@ export interface SocialProfileUrlInput {
 export interface AdminUser {
   id: string;
   fullName: string;
-  username: string;
+  telegramUserId: string;
+  /** @nullable */
+  telegramUsername: string | null;
   role: UserRole;
   createdAt: string;
   projectCount: number;
-  mustChangePassword: boolean;
 }
 
-export interface UserRoleInput {
-  role: UserRole;
-}
-
-export interface TemporaryPassword {
-  temporaryPassword: string;
-  username: string;
+export interface DataCutoverResult {
+  removedAccounts: number;
+  removedProjects: number;
+  removedVideos: number;
+  removedFiles: number;
+  failedFiles: string[];
+  error?: string;
 }
 

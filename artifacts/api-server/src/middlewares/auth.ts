@@ -9,9 +9,9 @@ export const SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 export type SessionUser = {
   id: string;
   fullName: string;
-  username: string;
+  telegramUserId: string;
+  telegramUsername: string | null;
   role: "user" | "admin";
-  mustChangePassword: boolean;
   locale: "en" | "am" | "ar";
   contentLanguage: "en" | "am" | "ar";
 };
@@ -50,9 +50,9 @@ export const requireAuth: RequestHandler = async (req, res, next) => {
       tokenHash: sessionsTable.tokenHash,
       id: usersTable.id,
       fullName: usersTable.fullName,
-      username: usersTable.username,
+      telegramUserId: usersTable.telegramUserId,
+      telegramUsername: usersTable.telegramUsername,
       role: usersTable.role,
-      mustChangePassword: usersTable.mustChangePassword,
       locale: usersTable.locale,
       contentLanguage: usersTable.contentLanguage,
     })
@@ -62,7 +62,6 @@ export const requireAuth: RequestHandler = async (req, res, next) => {
       and(
         eq(sessionsTable.tokenHash, tokenHash),
         gt(sessionsTable.expiresAt, new Date()),
-        eq(usersTable.isActive, true),
       ),
     )
     .limit(1);
@@ -73,8 +72,15 @@ export const requireAuth: RequestHandler = async (req, res, next) => {
     return;
   }
 
+  if (!session.telegramUserId) {
+    res.clearCookie(SESSION_COOKIE, sessionCookieOptions);
+    res.status(401).json({ error: "This account must sign in through Telegram." });
+    return;
+  }
+
+  const telegramUserId = session.telegramUserId;
   const { tokenHash: _tokenHash, ...user } = session;
-  req.authUser = user;
+  req.authUser = { ...user, telegramUserId };
   req.authSessionTokenHash = tokenHash;
   next();
 };
@@ -91,13 +97,18 @@ export const requireAdmin: RequestHandler = (req, res, next) => {
   next();
 };
 
-export function safeUser(user: SessionUser): SessionUser {
+export function safeUser(
+  user: Omit<SessionUser, "telegramUserId"> & { telegramUserId: string | null },
+): SessionUser {
+  if (!user.telegramUserId) {
+    throw new Error("An account without a verified Telegram identity cannot be serialized.");
+  }
   return {
     id: user.id,
     fullName: user.fullName,
-    username: user.username,
+    telegramUserId: user.telegramUserId,
+    telegramUsername: user.telegramUsername,
     role: user.role,
-    mustChangePassword: user.mustChangePassword,
     locale: user.locale,
     contentLanguage: user.contentLanguage,
   };
