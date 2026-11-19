@@ -179,15 +179,18 @@ html[lang="am-ET"] .display,html[lang="ar"] .display{font-family:inherit;font-we
 .draft-button:disabled,.btn:disabled{opacity:.58;cursor:not-allowed}
 .toast{width:min(560px,calc(100vw - 32px));line-height:1.5;white-space:normal;overflow-wrap:anywhere}
 .render-progress{display:flex;align-items:center;gap:9px;margin-top:11px;padding:11px 13px;border:1px solid #d9e3d5;border-radius:7px;background:#edf2e9;color:#5e7664;font-size:11px;line-height:1.5}
+.background-render-banner{margin:11px 38px 0}
 .render-progress i{width:15px;height:15px;flex:none;border:2px solid #c6d4c1;border-top-color:#5d8267;border-radius:50%;animation:render-spin .8s linear infinite}
 @keyframes render-spin{to{transform:rotate(360deg)}}
 @media(max-width:900px){
   .content{padding-inline:clamp(16px,3vw,26px)}
+  .background-render-banner{margin-inline:26px}
   .approval-step{align-items:flex-start}
   .approval-step .brief-actions .btn{min-height:42px}
   .scene-extra-grid,.choreography-fields{gap:10px}
 }
 @media(max-width:680px){
+  .background-render-banner{margin-inline:16px}
   .btn,.draft-button,.add-scene,.empty-add,.nav-item,.provider-disabled{min-height:42px}
   .scene-actions{gap:3px}
   .reorder button,.icon-button{width:36px;height:36px}
