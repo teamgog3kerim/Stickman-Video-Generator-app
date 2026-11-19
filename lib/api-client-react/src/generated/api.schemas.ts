@@ -13,12 +13,35 @@ export interface ErrorResponse {
   error: string;
 }
 
-export type UserRole = typeof UserRole[keyof typeof UserRole];
+export type IdeaResearchInputRegion = typeof IdeaResearchInputRegion[keyof typeof IdeaResearchInputRegion];
 
 
-export const UserRole = {
-  user: 'user',
-  admin: 'admin',
+export const IdeaResearchInputRegion = {
+  ET: 'ET',
+  US: 'US',
+  GB: 'GB',
+  CA: 'CA',
+  AU: 'AU',
+  IN: 'IN',
+  NG: 'NG',
+  KE: 'KE',
+  ZA: 'ZA',
+  AE: 'AE',
+  DE: 'DE',
+  FR: 'FR',
+  BR: 'BR',
+  JP: 'JP',
+} as const;
+
+export type IdeaResearchInputPlatform = typeof IdeaResearchInputPlatform[keyof typeof IdeaResearchInputPlatform];
+
+
+export const IdeaResearchInputPlatform = {
+  any: 'any',
+  'youtube-shorts': 'youtube-shorts',
+  tiktok: 'tiktok',
+  'instagram-reels': 'instagram-reels',
+  'facebook-reels': 'facebook-reels',
 } as const;
 
 export type LanguageCode = typeof LanguageCode[keyof typeof LanguageCode];
@@ -28,6 +51,98 @@ export const LanguageCode = {
   en: 'en',
   am: 'am',
   ar: 'ar',
+} as const;
+
+export interface IdeaResearchInput {
+  /**
+     * @minLength 2
+     * @maxLength 120
+     */
+  niche: string;
+  region: IdeaResearchInputRegion;
+  contentLanguage: LanguageCode;
+  platform: IdeaResearchInputPlatform;
+  /**
+     * @minimum 10
+     * @maximum 20
+     */
+  count: number;
+}
+
+export interface TrendNewsSource {
+  title: string;
+  url: string;
+  publisher: string;
+  snippet?: string;
+}
+
+export interface TrendSignal {
+  title: string;
+  approximateTraffic: string;
+  publishedAt?: string;
+  newsSources: TrendNewsSource[];
+}
+
+export interface VideoIdea {
+  id: string;
+  /** @maxLength 160 */
+  title: string;
+  /** @maxLength 280 */
+  hook: string;
+  /** @maxLength 1000 */
+  concept: string;
+  /** @maxLength 500 */
+  whyNow: string;
+  /**
+     * @minItems 1
+     * @maxItems 3
+     * @items.minimum 0
+     */
+  trendSignalIndices: number[];
+  /**
+     * @maxItems 8
+     * @items.maxLength 60
+     */
+  hashtags: string[];
+}
+
+export type IdeaResearchResultPlatform = typeof IdeaResearchResultPlatform[keyof typeof IdeaResearchResultPlatform];
+
+
+export const IdeaResearchResultPlatform = {
+  any: 'any',
+  'youtube-shorts': 'youtube-shorts',
+  tiktok: 'tiktok',
+  'instagram-reels': 'instagram-reels',
+  'facebook-reels': 'facebook-reels',
+} as const;
+
+export interface IdeaResearchResult {
+  niche: string;
+  region: string;
+  regionName: string;
+  platform: IdeaResearchResultPlatform;
+  generatedAt: string;
+  sourceDescription: string;
+  sourceUrl: string;
+  /**
+     * @minItems 1
+     * @maxItems 10
+     */
+  trendSignals: TrendSignal[];
+  /**
+     * @minItems 10
+     * @maxItems 20
+     */
+  ideas: VideoIdea[];
+}
+
+export type UserRole = typeof UserRole[keyof typeof UserRole];
+
+
+export const UserRole = {
+  user: 'user',
+  admin: 'admin',
 } as const;
 
 export interface SessionUser {

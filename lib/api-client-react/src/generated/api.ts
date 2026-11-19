@@ -24,6 +24,8 @@ import type {
   DownloadedVideo,
   ErrorResponse,
   HealthStatus,
+  IdeaResearchInput,
+  IdeaResearchResult,
   LoginInput,
   PasswordChangeInput,
   Project,
@@ -67,6 +69,94 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getGenerateVideoIdeasUrl = () => {
+
+
+
+
+  return `/api/ideas/generate`
+}
+
+/**
+ * @summary Research current trends and generate short-video ideas
+ */
+export const generateVideoIdeas = async (ideaResearchInput: IdeaResearchInput, options?: Parameters<typeof customFetch>[1]): Promise<IdeaResearchResult> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<IdeaResearchResult>(getGenerateVideoIdeasUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(ideaResearchInput)
+  }
+);}
+
+
+
+
+
+export const getGenerateVideoIdeasMutationKey = () => ['generateVideoIdeas'] as const;
+
+export const getGenerateVideoIdeasMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateVideoIdeas>>, TError,GenerateVideoIdeasMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof generateVideoIdeas>>, TError,GenerateVideoIdeasMutationVariables, TContext> => {
+
+const mutationKey = getGenerateVideoIdeasMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof generateVideoIdeas>>, GenerateVideoIdeasMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  generateVideoIdeas(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GenerateVideoIdeasMutationResult = NonNullable<Awaited<ReturnType<typeof generateVideoIdeas>>>
+    export type GenerateVideoIdeasMutationBody = BodyType<IdeaResearchInput>
+    export type GenerateVideoIdeasMutationError = ErrorType<ErrorResponse>
+    export type GenerateVideoIdeasMutationVariables = {data: BodyType<IdeaResearchInput>}
+
+    /**
+ * @summary Research current trends and generate short-video ideas
+ */
+export const useGenerateVideoIdeas = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateVideoIdeas>>, TError,GenerateVideoIdeasMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof generateVideoIdeas>>,
+        TError,
+        GenerateVideoIdeasMutationVariables,
+        TContext
+      > => {
+      return useMutation(getGenerateVideoIdeasMutationOptions(options));
+    }
 
 export const getHealthCheckUrl = () => {
 

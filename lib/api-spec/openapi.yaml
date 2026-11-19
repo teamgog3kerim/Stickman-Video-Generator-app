@@ -16,6 +16,8 @@ tags:
     description: User-owned video projects
   - name: storyboards
     description: AI-assisted storyboard drafting
+  - name: ideas
+    description: Research-backed short-video idea generation
   - name: videos
     description: Local video rendering
   - name: social
@@ -23,6 +25,48 @@ tags:
   - name: admin
     description: Administrator account management
 paths:
+  /ideas/generate:
+    post:
+      operationId: generateVideoIdeas
+      tags: [ideas]
+      summary: Research current trends and generate short-video ideas
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IdeaResearchInput"
+      responses:
+        "200":
+          description: Trend research and original video ideas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdeaResearchResult"
+        "400":
+          description: Invalid research settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Idea generation limit reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Live trend research or idea generation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /healthz:
     get:
       operationId: healthCheck
@@ -593,6 +637,118 @@ components:
         error:
           type: string
       required: [error]
+    IdeaResearchInput:
+      type: object
+      properties:
+        niche:
+          type: string
+          minLength: 2
+          maxLength: 120
+        region:
+          type: string
+          enum: [ET, US, GB, CA, AU, IN, NG, KE, ZA, AE, DE, FR, BR, JP]
+        contentLanguage:
+          $ref: "#/components/schemas/LanguageCode"
+        platform:
+          type: string
+          enum: [any, youtube-shorts, tiktok, instagram-reels, facebook-reels]
+        count:
+          type: integer
+          minimum: 10
+          maximum: 20
+      required: [niche, region, contentLanguage, platform, count]
+    TrendNewsSource:
+      type: object
+      properties:
+        title:
+          type: string
+        url:
+          type: string
+          format: uri
+        publisher:
+          type: string
+        snippet:
+          type: string
+      required: [title, url, publisher]
+    TrendSignal:
+      type: object
+      properties:
+        title:
+          type: string
+        approximateTraffic:
+          type: string
+        publishedAt:
+          type: string
+          format: date-time
+        newsSources:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrendNewsSource"
+      required: [title, approximateTraffic, newsSources]
+    VideoIdea:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+          maxLength: 160
+        hook:
+          type: string
+          maxLength: 280
+        concept:
+          type: string
+          maxLength: 1000
+        whyNow:
+          type: string
+          maxLength: 500
+        trendSignalIndices:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            type: integer
+            minimum: 0
+        hashtags:
+          type: array
+          maxItems: 8
+          items:
+            type: string
+            maxLength: 60
+      required: [id, title, hook, concept, whyNow, trendSignalIndices, hashtags]
+    IdeaResearchResult:
+      type: object
+      properties:
+        niche:
+          type: string
+        region:
+          type: string
+        regionName:
+          type: string
+        platform:
+          type: string
+          enum: [any, youtube-shorts, tiktok, instagram-reels, facebook-reels]
+        generatedAt:
+          type: string
+          format: date-time
+        sourceDescription:
+          type: string
+        sourceUrl:
+          type: string
+          format: uri
+        trendSignals:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/TrendSignal"
+        ideas:
+          type: array
+          minItems: 10
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/VideoIdea"
+      required: [niche, region, regionName, platform, generatedAt, sourceDescription, sourceUrl, trendSignals, ideas]
     UserRole:
       type: string
       enum: [user, admin]

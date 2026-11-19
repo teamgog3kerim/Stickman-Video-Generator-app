@@ -9,6 +9,79 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Research current trends and generate short-video ideas
+ */
+export const generateVideoIdeasBodyNicheMin = 2;
+export const generateVideoIdeasBodyNicheMax = 120;
+
+export const generateVideoIdeasBodyCountMin = 10;
+export const generateVideoIdeasBodyCountMax = 20;
+
+
+
+export const GenerateVideoIdeasBody = zod.object({
+  "niche": zod.string().min(generateVideoIdeasBodyNicheMin).max(generateVideoIdeasBodyNicheMax),
+  "region": zod.enum(['ET', 'US', 'GB', 'CA', 'AU', 'IN', 'NG', 'KE', 'ZA', 'AE', 'DE', 'FR', 'BR', 'JP']),
+  "contentLanguage": zod.enum(['en', 'am', 'ar']),
+  "platform": zod.enum(['any', 'youtube-shorts', 'tiktok', 'instagram-reels', 'facebook-reels']),
+  "count": zod.number().int().min(generateVideoIdeasBodyCountMin).max(generateVideoIdeasBodyCountMax)
+})
+
+export const generateVideoIdeasResponseTrendSignalsMax = 10;
+
+export const generateVideoIdeasResponseIdeasItemTitleMax = 160;
+
+export const generateVideoIdeasResponseIdeasItemHookMax = 280;
+
+export const generateVideoIdeasResponseIdeasItemConceptMax = 1000;
+
+export const generateVideoIdeasResponseIdeasItemWhyNowMax = 500;
+
+export const generateVideoIdeasResponseIdeasItemTrendSignalIndicesItemMin = 0;
+
+export const generateVideoIdeasResponseIdeasItemTrendSignalIndicesMax = 3;
+
+export const generateVideoIdeasResponseIdeasItemHashtagsItemMax = 60;
+
+export const generateVideoIdeasResponseIdeasItemHashtagsMax = 8;
+
+export const generateVideoIdeasResponseIdeasMin = 10;
+export const generateVideoIdeasResponseIdeasMax = 20;
+
+
+
+export const GenerateVideoIdeasResponse = zod.object({
+  "niche": zod.string(),
+  "region": zod.string(),
+  "regionName": zod.string(),
+  "platform": zod.enum(['any', 'youtube-shorts', 'tiktok', 'instagram-reels', 'facebook-reels']),
+  "generatedAt": zod.coerce.date(),
+  "sourceDescription": zod.string(),
+  "sourceUrl": zod.string().url(),
+  "trendSignals": zod.array(zod.object({
+  "title": zod.string(),
+  "approximateTraffic": zod.string(),
+  "publishedAt": zod.coerce.date().optional(),
+  "newsSources": zod.array(zod.object({
+  "title": zod.string(),
+  "url": zod.string().url(),
+  "publisher": zod.string(),
+  "snippet": zod.string().optional()
+}))
+})).min(1).max(generateVideoIdeasResponseTrendSignalsMax),
+  "ideas": zod.array(zod.object({
+  "id": zod.string(),
+  "title": zod.string().max(generateVideoIdeasResponseIdeasItemTitleMax),
+  "hook": zod.string().max(generateVideoIdeasResponseIdeasItemHookMax),
+  "concept": zod.string().max(generateVideoIdeasResponseIdeasItemConceptMax),
+  "whyNow": zod.string().max(generateVideoIdeasResponseIdeasItemWhyNowMax),
+  "trendSignalIndices": zod.array(zod.number().int().min(generateVideoIdeasResponseIdeasItemTrendSignalIndicesItemMin)).min(1).max(generateVideoIdeasResponseIdeasItemTrendSignalIndicesMax),
+  "hashtags": zod.array(zod.string().max(generateVideoIdeasResponseIdeasItemHashtagsItemMax)).max(generateVideoIdeasResponseIdeasItemHashtagsMax)
+})).min(generateVideoIdeasResponseIdeasMin).max(generateVideoIdeasResponseIdeasMax)
+})
+
+
+/**
  * Returns server health status
  * @summary Health check
  */

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { Route, Switch, Router as WouterRouter, useLocation } from 'wouter';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, Check, ChevronDown, Clapperboard, Download, Eye, EyeOff, FileText, Film, FolderOpen, KeyRound, Layers3, LockKeyhole, LogOut, Menu, Mic2, Plus, Search, Settings2, Shield, Sparkles, Trash2, UserRound, WandSparkles, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, Check, ChevronDown, Clapperboard, Download, Eye, EyeOff, FileText, Film, FolderOpen, KeyRound, Layers3, Lightbulb, LockKeyhole, LogOut, Menu, Mic2, Plus, Search, Settings2, Shield, Sparkles, Trash2, UserRound, WandSparkles, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { VideoShareDialog } from '@/components/video-share-dialog';
 import {
@@ -13,7 +13,9 @@ import {
   useUpdateSocialProviderProfile, useUpdateUserPreferences,
 } from '@workspace/api-client-react';
 import type { AdminUser, CartoonCastMember, DownloadedVideo, Project, ProjectInput, Scene, SessionUser, SocialProviderStatus } from '@workspace/api-client-react';
+import type { VideoIdea } from '@workspace/api-client-react';
 import { LanguageProvider, LanguageSwitcher, translateActive, useI18n, type LanguageCode } from '@/lib/i18n';
+import { IdeasPage } from '@/pages/ideas-page';
 import './workspace.css';
 import './downloads.css';
 
@@ -74,6 +76,9 @@ function AppRoutes() {
   const projectsQuery = useListProjects({ query: { queryKey: getListProjectsQueryKey(), enabled: !!user } });
   const projects = (projectsQuery.data ?? []) as Project[];
   const rootCreate = useCreateProject();
+  const rootUpdate = useUpdateProject();
+  const [ideaHandoffPending, setIdeaHandoffPending] = useState(false);
+  const ideaHandoffBusy = useRef(false);
   const logout = useLogOut();
   const savePreferences = useUpdateUserPreferences();
   const notify = (message: string) => setToast(t(message));
@@ -112,6 +117,7 @@ function AppRoutes() {
       <div className="workspace-label mono">{t('YOUR STUDIO')} <span>01</span></div>
       <nav className="nav-links">
         <NavButton active={location==='/studio'} click={()=>{setLocation('/studio');setMobileNav(false)}} icon={<Layers3 size={17}/>} label="Studio"/>
+        <NavButton active={location==='/ideas'} click={()=>{setLocation('/ideas');setMobileNav(false)}} icon={<Lightbulb size={17}/>} label="Idea Finder"/>
         <NavButton active={location==='/projects'} click={()=>{setLocation('/projects');setMobileNav(false)}} icon={<FolderOpen size={17}/>} label="Projects" count={projects.length}/>
         <NavButton active={location==='/downloads'} click={()=>{setLocation('/downloads');setMobileNav(false)}} icon={<Download size={17}/>} label="Downloaded videos"/>
         <NavButton active={location==='/styles'} click={()=>{setLocation('/styles');setMobileNav(false)}} icon={<Film size={17}/>} label="Style library"/>
@@ -132,6 +138,7 @@ function AppRoutes() {
           <Route path="/sign-up"><AuthPage mode="signup" locale={locale} onSuccess={u=>{setLocale(u.locale);cache.removeQueries({queryKey:getListProjectsQueryKey()});cache.removeQueries({queryKey:getListSocialProvidersQueryKey()});cache.removeQueries({queryKey:getListAdminUsersQueryKey()});cache.setQueryData(getGetCurrentUserQueryKey(),u);cache.invalidateQueries({queryKey:getListProjectsQueryKey()});setLocation(u.mustChangePassword?'/settings':'/studio');}}/></Route>
           <Route path="/"><Landing user={user} onStudio={()=>setLocation('/studio')} onLocation={setLocation}/></Route>
           <Route path="/studio">{user ? <Editor user={user} projects={projects} projectsLoading={projectsQuery.isLoading} projectsError={projectsQuery.isError} retryProjects={()=>projectsQuery.refetch()} current={current} setCurrent={setCurrent} notify={notify} onProjects={()=>setLocation('/projects')} onStyles={()=>setLocation('/styles')}/> : <Landing user={user} onStudio={()=>setLocation('/sign-in')} onLocation={setLocation}/>}</Route>
+          <Route path="/ideas">{user ? <IdeasPage contentLanguage={user.contentLanguage} locale={locale} isUsingIdea={ideaHandoffPending} onUseIdea={useIdeaInStudio}/> : <Landing user={user} onStudio={()=>setLocation('/sign-in')} onLocation={setLocation}/>}</Route>
           <Route path="/projects">{user ? <ProjectsPage projects={projects} defaultLanguage={user.contentLanguage} loading={projectsQuery.isLoading} error={projectsQuery.isError} retry={()=>projectsQuery.refetch()} open={p=>{setCurrent(p);setLocation('/studio');}} notify={notify} onBack={()=>setLocation('/studio')}/> : <Landing user={user} onStudio={()=>setLocation('/sign-in')} onLocation={setLocation}/>}</Route>
           <Route path="/downloads">{user ? <DownloadsPage user={user} onBack={()=>setLocation('/studio')} notify={notify}/> : <Landing user={user} onStudio={()=>setLocation('/sign-in')} onLocation={setLocation}/>}</Route>
           <Route path="/styles">{user ? <StylesPage selected={current?.styleId??'A2'} engine={current?.engine??'model'} onChoose={style=>{if(current)setCurrent({...current,styleId:style.id,engine:style.engine,approvedAt:null});setLocation('/studio');notify(`${style.name} selected`);}} onBack={()=>setLocation('/studio')}/> : <Landing user={user} onStudio={()=>setLocation('/sign-in')} onLocation={setLocation}/>}</Route>
@@ -148,6 +155,50 @@ function AppRoutes() {
     rootCreate.mutate({data:blankProject(user?.contentLanguage ?? locale)},{onSuccess:p=>{setCurrent(p);cache.invalidateQueries({queryKey:getListProjectsQueryKey()});setLocation('/studio');notify('New project created');},onError:e=>notify(errorText(e))});
     setMobileNav(false);
   }
+
+  function useIdeaInStudio(idea: VideoIdea) {
+    if (ideaHandoffBusy.current) return;
+    ideaHandoffBusy.current = true;
+    setIdeaHandoffPending(true);
+    const createIdeaProject = () => rootCreate.mutate(
+      { data: { ...blankProject(user?.contentLanguage ?? locale), title: idea.title, topic: idea.title, script: `${idea.concept}\n\n${idea.whyNow}`, hook: idea.hook, takeaway: idea.whyNow } },
+      {
+        onSuccess: project => {
+          setCurrent(project);
+          cache.invalidateQueries({queryKey:getListProjectsQueryKey()});
+          setLocation('/studio');
+          notify('New project ready');
+          ideaHandoffBusy.current = false;
+          setIdeaHandoffPending(false);
+        },
+        onError: error => {
+          notify(errorText(error));
+          ideaHandoffBusy.current = false;
+          setIdeaHandoffPending(false);
+        },
+      },
+    );
+    const savedProject = current ? projects.find(project => project.id === current.id) ?? undefined : undefined;
+    if (current && projectHasUnsavedChanges(current, savedProject)) {
+      rootUpdate.mutate(
+        { id: current.id, data: projectInput(current) },
+        {
+          onSuccess: saved => {
+            setCurrent(saved);
+            cache.invalidateQueries({queryKey:getListProjectsQueryKey()});
+            createIdeaProject();
+          },
+          onError: error => {
+            notify(errorText(error));
+            ideaHandoffBusy.current = false;
+            setIdeaHandoffPending(false);
+          },
+        },
+      );
+      return;
+    }
+    createIdeaProject();
+  }
 }
 
 function NavButton({active,click,icon,label,count}:{active:boolean;click:()=>void;icon:ReactNode;label:string;count?:number}) {
@@ -162,7 +213,7 @@ function PasswordField({label,value,onChange,autoComplete,testId,minLength=1,max
   return <label className="password-field">{translateActive(label)}<span className="password-input-wrap"><input data-testid={testId} autoComplete={autoComplete} type={visible?'text':'password'} required={required} minLength={minLength} maxLength={maxLength} value={value} onChange={event=>onChange(event.target.value)} placeholder={placeholder?translateActive(placeholder):undefined}/><button className="password-toggle" type="button" aria-label={`${translateActive(visible?'Hide':'Show')} ${translateActive(label).toLowerCase()}`} aria-pressed={visible} data-testid={`button-toggle-${testId.replace(/^input-/,'')}`} onClick={()=>setVisible(current=>!current)}>{visible?<EyeOff size={16}/>:<Eye size={16}/>}</button></span>{helper&&<small>{translateActive(helper)}</small>}</label>;
 }
 function initials(name:string){return name.split(/\s+/).slice(0,2).map(s=>s[0]?.toUpperCase()??'').join('')||'SD';}
-function routeLabel(path:string){return translateActive(({'/studio':'Studio','/projects':'Projects','/downloads':'Downloaded videos','/styles':'Style library','/settings':'Account settings','/admin':'Admin desk'} as Record<string,string>)[path]??'Welcome');}
+function routeLabel(path:string){return translateActive(({'/studio':'Studio','/ideas':'Idea Finder','/projects':'Projects','/downloads':'Downloaded videos','/styles':'Style library','/settings':'Account settings','/admin':'Admin desk'} as Record<string,string>)[path]??'Welcome');}
 function errorText(error:unknown){return translateActive(error instanceof Error?error.message:'Something went wrong. Please try again.');}
 
 function Landing({user,onStudio,onLocation}:{user?:SessionUser;onStudio:()=>void;onLocation:(path:string)=>void}) {
