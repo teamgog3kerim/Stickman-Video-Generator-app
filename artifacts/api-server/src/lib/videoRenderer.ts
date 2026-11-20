@@ -149,11 +149,10 @@ const STYLE_PALETTES: Record<string, { paper: string; ink: string; accent: strin
   B10: { paper: "#fff0d4", ink: "#20292d", accent: "#ec994d", field: "#4e7477" },
 };
 const FPS = 24;
-const POSE_FRAMES = 24;
+const POSE_FRAMES = 12;
 const MOVEMENT_FRAMES = 8;
 const TRANSITION_FRAMES = 8;
 const TRANSITION_SECONDS = TRANSITION_FRAMES / FPS;
-const MAX_SCENES_PER_XFADE_CHAIN = 8;
 
 type StickmanAction = "walk" | "run" | "wave" | "think" | "celebrate" | "lift" | "present";
 
@@ -189,6 +188,18 @@ async function createThreeDFrameRenderer(
     }, { frameWidth: width, frameHeight: height });
   } catch (error) {
     await page?.close().catch(() => undefined);
+    const errorMessage = error instanceof Error ? error.message : "";
+    if (
+      retryAfterDisconnect
+      && browser?.isConnected()
+      && browserPromise
+      && sharedChromiumPromise === browserPromise
+      && /Error creating WebGL context/i.test(errorMessage)
+    ) {
+      sharedChromiumPromise = null;
+      await browser.close().catch(() => undefined);
+      return createThreeDFrameRenderer(width, height, false);
+    }
     if (browser && !browser.isConnected() && browserPromise && sharedChromiumPromise === browserPromise) {
       sharedChromiumPromise = null;
       if (retryAfterDisconnect) return createThreeDFrameRenderer(width, height, false);
@@ -850,12 +861,19 @@ async function mediaDuration(path: string): Promise<number> {
   return duration;
 }
 
-export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffer: Buffer; filename: string }> {
+let renderQueue: Promise<void> = Promise.resolve();
+
+export function renderStoryboardVideo(input: RenderInput): Promise<{ buffer: Buffer; filename: string }> {
+  const render = renderQueue.then(() => renderStoryboardVideoNow(input));
+  renderQueue = render.then(() => undefined, () => undefined);
+  return render;
+}
+
+async function renderStoryboardVideoNow(input: RenderInput): Promise<{ buffer: Buffer; filename: string }> {
   if (input.scenes.length === 0) throw new Error("Add at least one scene before rendering.");
   const directory = await mkdtemp(join(tmpdir(), "stickman-video-"));
   const width = input.aspectRatio === "9:16" ? 720 : 1280;
   const height = input.aspectRatio === "9:16" ? 1280 : 720;
-  const basePath = join(directory, "silent.mp4");
   const outputPath = join(directory, "final.mp4");
   const twoDRenderer = isTwoDVideoStyle(input.styleId);
   let photoBackgrounds: (string | undefined)[] = [];
@@ -916,13 +934,10 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
 
     if (!twoDRenderer) frameRenderer = await createThreeDFrameRenderer(width, height);
     const sceneFrameCounts = input.scenes.map((scene) => Math.max(1, Math.round(scene.seconds * FPS)));
-    const totalFrames = sceneFrameCounts.reduce((total, frames) => total + frames, 0);
     type SegmentKind = "entrance" | "idle" | "exit" | "hold";
-    type SegmentPlan = { pattern: string; frames: number; loop: boolean; inputIndex: number; kind: SegmentKind };
+    type SegmentPlan = { pattern: string; frames: number; loop: boolean; kind: SegmentKind };
     type ScenePlan = { segments: SegmentPlan[]; frames: number; transition: string };
-    const ffmpegArgs = ["-hide_banner", "-loglevel", "error", "-y"];
     const scenePlans: ScenePlan[] = [];
-    let inputIndex = 0;
 
     const renderSegment = async (
       scene: RenderScene,
@@ -960,10 +975,8 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
         pattern,
         frames: frameCount,
         loop: kind === "idle",
-        inputIndex: inputIndex++,
         kind,
       };
-      ffmpegArgs.push("-framerate", String(FPS), "-i", pattern);
       return segment;
     };
 
@@ -978,9 +991,7 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
         ? Math.min(MOVEMENT_FRAMES, Math.max(1, Math.floor(frameCount / 3)))
         : 0;
       const idleFrames = Math.max(0, frameCount - entranceFrames - exitFrames);
-      const startsNewTimelineChunk = index < input.scenes.length - 1
-        && (index + 1) % MAX_SCENES_PER_XFADE_CHAIN === 0;
-      const transition = index < input.scenes.length - 1 && !startsNewTimelineChunk
+      const transition = index < input.scenes.length - 1
         ? scene.transitionToNext ?? videoStyleProfile(input.styleId).defaultTransition
         : "cut";
       const palette = STYLE_PALETTES[baseVideoStyleId(input.styleId)] ?? STYLE_PALETTES.A2!;
@@ -1007,15 +1018,17 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
       scenePlans.push({ segments, frames: frameCount, transition });
     }
 
-    const filters: string[] = [];
-    const sceneLabels: string[] = [];
+    const sceneClipPaths: string[] = [];
     for (const [sceneIndex, plan] of scenePlans.entries()) {
+      const clipArgs = ["-hide_banner", "-loglevel", "error", "-y"];
+      const filters: string[] = [];
       const segmentLabels: string[] = [];
       for (const [segmentIndex, segment] of plan.segments.entries()) {
+        clipArgs.push("-framerate", String(FPS), "-i", segment.pattern);
         const label = `segment_${sceneIndex}_${segmentIndex}`;
         const extraLoops = segment.loop ? Math.max(0, Math.ceil(segment.frames / POSE_FRAMES) - 1) : 0;
         const finiteLoop = extraLoops > 0 ? `loop=loop=${extraLoops}:size=${POSE_FRAMES}:start=0,` : "";
-        filters.push(`[${segment.inputIndex}:v]${finiteLoop}trim=end_frame=${segment.frames},setpts=PTS-STARTPTS[${label}]`);
+        filters.push(`[${segmentIndex}:v]${finiteLoop}trim=end_frame=${segment.frames},setpts=PTS-STARTPTS[${label}]`);
         segmentLabels.push(`[${label}]`);
       }
       const sourceLabel = `scene_source_${sceneIndex}`;
@@ -1056,8 +1069,34 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
         ? `scale=${Math.max(1, Math.round(width / profile.pixelScale))}:${Math.max(1, Math.round(height / profile.pixelScale))}:flags=neighbor,scale=${width}:${height}:flags=neighbor,`
         : "";
       const sceneLabel = `video_${sceneIndex}`;
-      filters.push(`[${sourceLabel}]zoompan=z='${zoom}':x='${x}':y='${y}':d=1:s=${width}x${height}:fps=${FPS},${pixelFilter}trim=end_frame=${frames},fps=${FPS},format=yuv420p,setsar=1,settb=expr=1/${FPS},setpts=N[${sceneLabel}]`);
-      sceneLabels.push(`[${sceneLabel}]`);
+      filters.push(`[${sourceLabel}]zoompan=z='${zoom}':x='${x}':y='${y}':d=1:s=${width}x${height}:fps=${FPS},${pixelFilter}trim=end_frame=${frames},format=yuv420p,setsar=1,fps=${FPS}[${sceneLabel}]`);
+      const clipPath = join(directory, `scene-render-${sceneIndex}.mp4`);
+      clipArgs.push(
+        "-filter_complex_threads",
+        "1",
+        "-filter_complex",
+        filters.join(";"),
+        "-map",
+        `[${sceneLabel}]`,
+        "-frames:v",
+        String(frames),
+        "-r",
+        String(FPS),
+        "-an",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        clipPath,
+      );
+      await run("ffmpeg", clipArgs);
+      sceneClipPaths.push(clipPath);
     }
 
     const xfadeNames: Record<string, string> = {
@@ -1067,63 +1106,91 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
       "match-left": "smoothleft",
       "match-right": "smoothright",
     };
-    const timelineChunks: string[] = [];
-    for (let chunkStart = 0; chunkStart < sceneLabels.length; chunkStart += MAX_SCENES_PER_XFADE_CHAIN) {
-      const chunkEnd = Math.min(sceneLabels.length, chunkStart + MAX_SCENES_PER_XFADE_CHAIN);
-      let timelineLabel = sceneLabels[chunkStart]!;
-      let timelineOffsetFrames = input.scenes[chunkStart]!.seconds * FPS;
-      for (let sceneIndex = chunkStart + 1; sceneIndex < chunkEnd; sceneIndex += 1) {
-        const nextLabel = sceneLabels[sceneIndex]!;
-        const transition = scenePlans[sceneIndex - 1]!.transition;
-        const outputLabel = `[timeline_${chunkStart}_${sceneIndex}]`;
-        if (transition === "cut") {
-          filters.push(`${timelineLabel}${nextLabel}concat=n=2:v=1:a=0,fps=${FPS},format=yuv420p,setsar=1,settb=expr=1/${FPS},setpts=N${outputLabel}`);
-        } else {
-          const xfade = xfadeNames[transition] ?? "fade";
-          const offsetSeconds = timelineOffsetFrames / FPS;
-          filters.push(`${timelineLabel}${nextLabel}xfade=transition=${xfade}:duration=${TRANSITION_SECONDS.toFixed(6)}:offset=${offsetSeconds.toFixed(6)},fps=${FPS},format=yuv420p,setsar=1,settb=expr=1/${FPS},setpts=N${outputLabel}`);
-        }
-        timelineLabel = outputLabel;
-        timelineOffsetFrames += input.scenes[sceneIndex]!.seconds * FPS;
-      }
-      timelineChunks.push(timelineLabel);
+    let timelinePath = sceneClipPaths[0]!;
+    let timelineFrames = scenePlans[0]!.frames
+      + (scenePlans[0]!.transition === "cut" ? 0 : TRANSITION_FRAMES);
+    for (let sceneIndex = 1; sceneIndex < sceneClipPaths.length; sceneIndex += 1) {
+      const transition = scenePlans[sceneIndex - 1]!.transition;
+      const nextPath = join(directory, `timeline-${sceneIndex}.mp4`);
+      const nextClipFrames = scenePlans[sceneIndex]!.frames
+        + (scenePlans[sceneIndex]!.transition === "cut" ? 0 : TRANSITION_FRAMES);
+      const graph = transition === "cut"
+        ? `[0:v][1:v]concat=n=2:v=1:a=0,format=yuv420p,setsar=1,fps=${FPS}[v]`
+        : [
+          `[0:v]split=2[current_head_source][current_tail_source]`,
+          `[current_head_source]trim=end_frame=${timelineFrames - TRANSITION_FRAMES},setpts=PTS-STARTPTS,format=yuv420p,setsar=1,fps=${FPS}[current_head]`,
+          `[current_tail_source]trim=start_frame=${timelineFrames - TRANSITION_FRAMES}:end_frame=${timelineFrames},setpts=PTS-STARTPTS,format=yuv420p,setsar=1,fps=${FPS}[current_tail]`,
+          "[1:v]split=2[next_head_source][next_body_source]",
+          `[next_head_source]trim=end_frame=${TRANSITION_FRAMES},setpts=PTS-STARTPTS,format=yuv420p,setsar=1,fps=${FPS}[next_head]`,
+          `[next_body_source]trim=start_frame=${TRANSITION_FRAMES},setpts=PTS-STARTPTS,format=yuv420p,setsar=1,fps=${FPS}[next_body]`,
+          `[current_tail][next_head]xfade=transition=${xfadeNames[transition] ?? "fade"}:duration=${TRANSITION_SECONDS.toFixed(6)}:offset=0,fps=${FPS}[transition]`,
+          `[current_head][transition][next_body]concat=n=3:v=1:a=0,format=yuv420p,setsar=1,fps=${FPS}[v]`,
+        ].join(";")
+      await run("ffmpeg", [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-i",
+        timelinePath,
+        "-i",
+        sceneClipPaths[sceneIndex]!,
+        "-filter_complex_threads",
+        "1",
+        "-filter_complex",
+        graph,
+        "-map",
+        "[v]",
+        "-r",
+        String(FPS),
+        "-an",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        nextPath,
+      ]);
+      timelinePath = nextPath;
+      timelineFrames = transition === "cut"
+        ? timelineFrames + nextClipFrames
+        : timelineFrames + nextClipFrames - TRANSITION_FRAMES;
     }
-    let timelineLabel = timelineChunks[0]!;
-    if (timelineChunks.length > 1) {
-      const concatenatedTimeline = "[timeline_concatenated]";
-      filters.push(`${timelineChunks.join("")}concat=n=${timelineChunks.length}:v=1:a=0,fps=${FPS},format=yuv420p,setsar=1,settb=expr=1/${FPS},setpts=N${concatenatedTimeline}`);
-      timelineLabel = concatenatedTimeline;
-    }
-    if (subtitlesPath) {
-      filters.push(`${timelineLabel}ass=filename='${escapeFilterPath(subtitlesPath)}'[captioned]`);
-    }
-    ffmpegArgs.push(
-      "-filter_complex_threads",
-      "1",
-      "-filter_complex",
-      filters.join(";"),
-      "-map",
-      subtitlesPath ? "[captioned]" : timelineLabel,
-      "-r",
-      String(FPS),
-      "-frames:v",
-      String(totalFrames),
-      "-c:v",
-      "libx264",
-      "-preset",
-      "veryfast",
-      "-crf",
-      "24",
-      "-pix_fmt",
-      "yuv420p",
-      "-movflags",
-      "+faststart",
-      basePath,
-    );
-    await run("ffmpeg", ffmpegArgs);
 
     if (!input.voiceover) {
-      return { buffer: await readFile(basePath), filename: `${safeFilename(input.title)}.mp4` };
+      if (subtitlesPath) {
+        await run("ffmpeg", [
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-y",
+          "-i",
+          timelinePath,
+          "-vf",
+          `ass=filename='${escapeFilterPath(subtitlesPath)}'`,
+          "-r",
+          String(FPS),
+          "-c:v",
+          "libx264",
+          "-preset",
+          "veryfast",
+          "-crf",
+          "18",
+          "-pix_fmt",
+          "yuv420p",
+          "-an",
+          "-movflags",
+          "+faststart",
+          outputPath,
+        ]);
+        return { buffer: await readFile(outputPath), filename: `${safeFilename(input.title)}.mp4` };
+      }
+      return { buffer: await readFile(timelinePath), filename: `${safeFilename(input.title)}.mp4` };
     }
 
     const audioFilters = input.scenes.map((scene, index) => {
@@ -1139,16 +1206,18 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
       "error",
       "-y",
       "-i",
-      basePath,
+      timelinePath,
       ...voiceoverPaths.flatMap((path) => ["-i", path]),
+      ...(subtitlesPath ? ["-vf", `ass=filename='${escapeFilterPath(subtitlesPath)}'`, "-r", String(FPS)] : []),
       "-filter_complex",
       audioFilters.join(";"),
       "-map",
       "0:v:0",
       "-map",
       "[aout]",
-      "-c:v",
-      "copy",
+      ...(subtitlesPath
+        ? ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]
+        : ["-c:v", "copy"]),
       "-c:a",
       "aac",
       "-b:a",

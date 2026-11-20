@@ -21,8 +21,8 @@ export interface StoryboardGenerateInput {
   styleId: string;
   aspectRatio: StoryboardGenerateInputAspectRatio;
   /**
-     * @minimum 15
-     * @maximum 600
+     * @minimum 120
+     * @maximum 180
      */
   durationSeconds: number;
   contentLanguage: LanguageCode;

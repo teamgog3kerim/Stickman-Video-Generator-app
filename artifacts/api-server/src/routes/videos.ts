@@ -18,6 +18,7 @@ import {
   renderedVideosTable,
   socialConnectionsTable,
   youtubePostHistoryTable,
+  type ProjectScene,
 } from "@workspace/db";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { requireAuth } from "../middlewares/auth";
@@ -36,8 +37,55 @@ import { ProviderRequestError } from "../lib/socialOAuth";
 const router: IRouter = Router();
 const SHARE_COPY_WINDOW_MS = 15 * 60 * 1000;
 const MAX_SHARE_COPY_GENERATIONS_PER_WINDOW = 8;
+const MAX_SCENES_PER_RENDER = 12;
+const MAX_RENDER_SCENE_NARRATION_CHARACTERS = 3500;
 const shareCopyAttempts = new Map<string, { count: number; resetAt: number }>();
 router.use(requireAuth);
+
+function condenseScenesForRendering(scenes: ProjectScene[]): ProjectScene[] {
+  if (scenes.length <= MAX_SCENES_PER_RENDER) return scenes;
+  const targetGroupSize = Math.ceil(scenes.length / MAX_SCENES_PER_RENDER);
+  const groups: ProjectScene[][] = [];
+  let group: ProjectScene[] = [];
+  let narrationLength = 0;
+  const flush = () => {
+    if (group.length) groups.push(group);
+    group = [];
+    narrationLength = 0;
+  };
+  for (const scene of scenes) {
+    const nextNarrationLength = narrationLength + scene.narration.length;
+    if (
+      group.length
+      && (group.length >= targetGroupSize || nextNarrationLength > MAX_RENDER_SCENE_NARRATION_CHARACTERS)
+    ) {
+      flush();
+    }
+    group.push(scene);
+    narrationLength += scene.narration.length;
+  }
+  flush();
+  return groups.map((beats) => {
+    const first = beats[0]!;
+    const last = beats.at(-1)!;
+    const visualDirection = beats
+      .map((beat, index) => `Beat ${index + 1}: ${beat.visualDirection.trim()}`)
+      .filter((direction) => !direction.endsWith(":"))
+      .join(" Then ")
+      .slice(0, 3600);
+    return {
+      ...first,
+      narration: beats.map((beat) => beat.narration.trim()).filter(Boolean).join(" "),
+      visualDirection,
+      seconds: beats.reduce((total, beat) => total + beat.seconds, 0),
+      visualMetaphor: beats.map((beat) => beat.visualMetaphor).filter(Boolean).join(" · ").slice(0, 300),
+      onScreenText: beats.map((beat) => beat.onScreenText).filter(Boolean).join(" · ").slice(0, 180),
+      soundCue: beats.map((beat) => beat.soundCue).filter(Boolean).join(" · ").slice(0, 160),
+      exit: last.exit,
+      transitionToNext: last.transitionToNext,
+    };
+  });
+}
 
 function takeShareCopySlot(userId: string): boolean {
   const now = Date.now();
@@ -480,8 +528,15 @@ router.post("/videos/render", async (req, res): Promise<void> => {
   }
 
   try {
+    const renderScenes = condenseScenesForRendering(project.scenes);
+    if (renderScenes.length !== project.scenes.length) {
+      req.log.info(
+        { originalSceneCount: project.scenes.length, renderSceneCount: renderScenes.length },
+        "Grouped brief beats for efficient video rendering",
+      );
+    }
     const directedScenes = directStoryboardChoreography(
-      project.scenes,
+      renderScenes,
       project.styleId,
       project.contentLanguage,
       project.topic,

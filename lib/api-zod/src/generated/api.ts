@@ -666,8 +666,8 @@ export const generateStoryboardBodySourceScriptMax = 20000;
 
 export const generateStoryboardBodyStyleIdMax = 20;
 
-export const generateStoryboardBodyDurationSecondsMin = 15;
-export const generateStoryboardBodyDurationSecondsMax = 600;
+export const generateStoryboardBodyDurationSecondsMin = 120;
+export const generateStoryboardBodyDurationSecondsMax = 180;
 
 export const generateStoryboardBodyCartoonCastItemIdMax = 64;
 
