@@ -42,7 +42,7 @@ router.post("/storyboards/generate", requireAuth, async (req, res): Promise<void
   const { topic, sourceScript, styleId, aspectRatio, durationSeconds, contentLanguage, cartoonCast } = parsed.data;
   const twoDStyle = isTwoDVideoStyle(styleId);
   const multiCharacterStyle = supportsMultiCharacterStyle(styleId);
-  const desiredScenes = Math.max(4, Math.min(8, Math.ceil(durationSeconds / 80)));
+  const desiredScenes = Math.max(4, Math.min(8, Math.ceil(durationSeconds / 30)));
   const targetNarrationWords = Math.round(durationSeconds * 2.1);
   const wordsPerScene = Math.ceil(targetNarrationWords / desiredScenes);
   const userMaterial = JSON.stringify({

@@ -153,6 +153,7 @@ const POSE_FRAMES = 24;
 const MOVEMENT_FRAMES = 8;
 const TRANSITION_FRAMES = 8;
 const TRANSITION_SECONDS = TRANSITION_FRAMES / FPS;
+const MAX_SCENES_PER_XFADE_CHAIN = 8;
 
 type StickmanAction = "walk" | "run" | "wave" | "think" | "celebrate" | "lift" | "present";
 
@@ -977,7 +978,9 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
         ? Math.min(MOVEMENT_FRAMES, Math.max(1, Math.floor(frameCount / 3)))
         : 0;
       const idleFrames = Math.max(0, frameCount - entranceFrames - exitFrames);
-      const transition = index < input.scenes.length - 1
+      const startsNewTimelineChunk = index < input.scenes.length - 1
+        && (index + 1) % MAX_SCENES_PER_XFADE_CHAIN === 0;
+      const transition = index < input.scenes.length - 1 && !startsNewTimelineChunk
         ? scene.transitionToNext ?? videoStyleProfile(input.styleId).defaultTransition
         : "cut";
       const palette = STYLE_PALETTES[baseVideoStyleId(input.styleId)] ?? STYLE_PALETTES.A2!;
@@ -1053,12 +1056,10 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
         ? `scale=${Math.max(1, Math.round(width / profile.pixelScale))}:${Math.max(1, Math.round(height / profile.pixelScale))}:flags=neighbor,scale=${width}:${height}:flags=neighbor,`
         : "";
       const sceneLabel = `video_${sceneIndex}`;
-      filters.push(`[${sourceLabel}]zoompan=z='${zoom}':x='${x}':y='${y}':d=1:s=${width}x${height}:fps=${FPS},${pixelFilter}trim=end_frame=${frames},setpts=N/(${FPS}*TB),fps=${FPS},format=yuv420p,setsar=1,settb=AVTB[${sceneLabel}]`);
+      filters.push(`[${sourceLabel}]zoompan=z='${zoom}':x='${x}':y='${y}':d=1:s=${width}x${height}:fps=${FPS},${pixelFilter}trim=end_frame=${frames},fps=${FPS},format=yuv420p,setsar=1,settb=expr=1/${FPS},setpts=N[${sceneLabel}]`);
       sceneLabels.push(`[${sceneLabel}]`);
     }
 
-    let timelineLabel = sceneLabels[0]!;
-    let timelineOffset = input.scenes[0]!.seconds;
     const xfadeNames: Record<string, string> = {
       dissolve: "dissolve",
       "wipe-left": "wipeleft",
@@ -1066,18 +1067,32 @@ export async function renderStoryboardVideo(input: RenderInput): Promise<{ buffe
       "match-left": "smoothleft",
       "match-right": "smoothright",
     };
-    for (let sceneIndex = 1; sceneIndex < sceneLabels.length; sceneIndex += 1) {
-      const nextLabel = sceneLabels[sceneIndex]!;
-      const transition = scenePlans[sceneIndex - 1]!.transition;
-      const outputLabel = `[timeline_${sceneIndex}]`;
-      if (transition === "cut") {
-        filters.push(`${timelineLabel}${nextLabel}concat=n=2:v=1:a=0,fps=${FPS},format=yuv420p,setsar=1,settb=AVTB,setpts=PTS-STARTPTS${outputLabel}`);
-      } else {
-        const xfade = xfadeNames[transition] ?? "fade";
-        filters.push(`${timelineLabel}${nextLabel}xfade=transition=${xfade}:duration=${TRANSITION_SECONDS.toFixed(5)}:offset=${timelineOffset.toFixed(5)}${outputLabel}`);
+    const timelineChunks: string[] = [];
+    for (let chunkStart = 0; chunkStart < sceneLabels.length; chunkStart += MAX_SCENES_PER_XFADE_CHAIN) {
+      const chunkEnd = Math.min(sceneLabels.length, chunkStart + MAX_SCENES_PER_XFADE_CHAIN);
+      let timelineLabel = sceneLabels[chunkStart]!;
+      let timelineOffsetFrames = input.scenes[chunkStart]!.seconds * FPS;
+      for (let sceneIndex = chunkStart + 1; sceneIndex < chunkEnd; sceneIndex += 1) {
+        const nextLabel = sceneLabels[sceneIndex]!;
+        const transition = scenePlans[sceneIndex - 1]!.transition;
+        const outputLabel = `[timeline_${chunkStart}_${sceneIndex}]`;
+        if (transition === "cut") {
+          filters.push(`${timelineLabel}${nextLabel}concat=n=2:v=1:a=0,fps=${FPS},format=yuv420p,setsar=1,settb=expr=1/${FPS},setpts=N${outputLabel}`);
+        } else {
+          const xfade = xfadeNames[transition] ?? "fade";
+          const offsetSeconds = timelineOffsetFrames / FPS;
+          filters.push(`${timelineLabel}${nextLabel}xfade=transition=${xfade}:duration=${TRANSITION_SECONDS.toFixed(6)}:offset=${offsetSeconds.toFixed(6)},fps=${FPS},format=yuv420p,setsar=1,settb=expr=1/${FPS},setpts=N${outputLabel}`);
+        }
+        timelineLabel = outputLabel;
+        timelineOffsetFrames += input.scenes[sceneIndex]!.seconds * FPS;
       }
-      timelineLabel = outputLabel;
-      timelineOffset += input.scenes[sceneIndex]!.seconds;
+      timelineChunks.push(timelineLabel);
+    }
+    let timelineLabel = timelineChunks[0]!;
+    if (timelineChunks.length > 1) {
+      const concatenatedTimeline = "[timeline_concatenated]";
+      filters.push(`${timelineChunks.join("")}concat=n=${timelineChunks.length}:v=1:a=0,fps=${FPS},format=yuv420p,setsar=1,settb=expr=1/${FPS},setpts=N${concatenatedTimeline}`);
+      timelineLabel = concatenatedTimeline;
     }
     if (subtitlesPath) {
       filters.push(`${timelineLabel}ass=filename='${escapeFilterPath(subtitlesPath)}'[captioned]`);

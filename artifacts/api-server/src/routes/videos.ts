@@ -433,6 +433,14 @@ router.post("/videos/render", async (req, res): Promise<void> => {
     return;
   }
 
+  const targetDurationSeconds = project.scenes.reduce((total, scene) => total + scene.seconds, 0);
+  if (targetDurationSeconds < 120 || targetDurationSeconds > 180) {
+    res.status(400).json({
+      error: "Video duration must be between 2 and 3 minutes. Generate a storyboard for the selected runtime or adjust the scene durations.",
+    });
+    return;
+  }
+
   const narrationTexts = project.scenes.map((scene) => scene.narration.trim());
   const emptySceneIndex = narrationTexts.findIndex((text) => !text);
   if (project.voiceover && emptySceneIndex !== -1) {
@@ -511,7 +519,7 @@ router.post("/videos/render", async (req, res): Promise<void> => {
           .slice(0, 20000),
         aspectRatio: project.aspectRatio,
         contentLanguage: project.contentLanguage,
-        durationSeconds: project.scenes.reduce((total, scene) => total + scene.seconds, 0),
+        durationSeconds: targetDurationSeconds,
         fileName: rendered.filename,
         objectPath,
         byteSize: rendered.buffer.length,
