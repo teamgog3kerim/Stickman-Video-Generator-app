@@ -749,7 +749,7 @@ export const RenderVideoResponse = zod.object({
   "id": zod.string().uuid(),
   "projectId": zod.string().uuid().nullable(),
   "title": zod.string(),
-  "status": zod.enum(['queued', 'rendering', 'uploading', 'completed', 'failed']),
+  "status": zod.enum(['queued', 'rendering', 'uploading', 'completed', 'failed', 'cancelled']),
   "progress": zod.number().int().min(renderVideoResponseProgressMin).max(renderVideoResponseProgressMax),
   "errorMessage": zod.string().nullable(),
   "videoId": zod.string().uuid().nullable(),
@@ -772,7 +772,7 @@ export const ListRenderJobsResponseItem = zod.object({
   "id": zod.string().uuid(),
   "projectId": zod.string().uuid().nullable(),
   "title": zod.string(),
-  "status": zod.enum(['queued', 'rendering', 'uploading', 'completed', 'failed']),
+  "status": zod.enum(['queued', 'rendering', 'uploading', 'completed', 'failed', 'cancelled']),
   "progress": zod.number().int().min(listRenderJobsResponseProgressMin).max(listRenderJobsResponseProgressMax),
   "errorMessage": zod.string().nullable(),
   "videoId": zod.string().uuid().nullable(),
@@ -782,6 +782,33 @@ export const ListRenderJobsResponseItem = zod.object({
   "completedAt": zod.coerce.date().nullable()
 })
 export const ListRenderJobsResponse = zod.array(ListRenderJobsResponseItem)
+
+
+/**
+ * @summary Cancel a queued render job owned by the current account
+ */
+export const CancelRenderJobParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const cancelRenderJobResponseProgressMin = 0;
+export const cancelRenderJobResponseProgressMax = 100;
+
+
+
+export const CancelRenderJobResponse = zod.object({
+  "id": zod.string().uuid(),
+  "projectId": zod.string().uuid().nullable(),
+  "title": zod.string(),
+  "status": zod.enum(['queued', 'rendering', 'uploading', 'completed', 'failed', 'cancelled']),
+  "progress": zod.number().int().min(cancelRenderJobResponseProgressMin).max(cancelRenderJobResponseProgressMax),
+  "errorMessage": zod.string().nullable(),
+  "videoId": zod.string().uuid().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "startedAt": zod.coerce.date().nullable(),
+  "completedAt": zod.coerce.date().nullable()
+})
 
 
 /**

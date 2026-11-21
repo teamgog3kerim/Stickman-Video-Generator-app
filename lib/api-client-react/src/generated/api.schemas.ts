@@ -383,6 +383,7 @@ export const RenderJobStatus = {
   uploading: 'uploading',
   completed: 'completed',
   failed: 'failed',
+  cancelled: 'cancelled',
 } as const;
 
 export interface RenderJob {

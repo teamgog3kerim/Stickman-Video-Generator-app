@@ -2,6 +2,7 @@ import { Readable } from "node:stream";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import {
+  CancelRenderJobParams,
   DeleteDownloadedVideoParams,
   DownloadSavedVideoParams,
   GenerateVideoShareCopyParams,
@@ -425,6 +426,64 @@ router.get("/videos/render-jobs", async (req, res): Promise<void> => {
     .orderBy(desc(renderJobsTable.createdAt))
     .limit(20);
   res.json(ListRenderJobsResponse.parse(jobs));
+});
+
+router.post("/videos/render-jobs/:id/cancel", async (req, res): Promise<void> => {
+  const params = CancelRenderJobParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: "Render job ID is invalid." });
+    return;
+  }
+
+  const cancelledAt = new Date();
+  const [cancelledJob] = await db
+    .update(renderJobsTable)
+    .set({
+      status: "cancelled",
+      progress: 0,
+      updatedAt: cancelledAt,
+      completedAt: cancelledAt,
+    })
+    .where(and(
+      eq(renderJobsTable.id, params.data.id),
+      eq(renderJobsTable.userId, req.authUser!.id),
+      eq(renderJobsTable.status, "queued"),
+    ))
+    .returning({
+      id: renderJobsTable.id,
+      projectId: renderJobsTable.projectId,
+      title: renderJobsTable.title,
+      status: renderJobsTable.status,
+      progress: renderJobsTable.progress,
+      errorMessage: renderJobsTable.errorMessage,
+      videoId: renderJobsTable.videoId,
+      createdAt: renderJobsTable.createdAt,
+      updatedAt: renderJobsTable.updatedAt,
+      startedAt: renderJobsTable.startedAt,
+      completedAt: renderJobsTable.completedAt,
+    });
+
+  if (cancelledJob) {
+    req.log.info({ jobId: cancelledJob.id, userId: req.authUser!.id }, "Queued video render cancelled");
+    res.json(ListRenderJobsResponse.element.parse(cancelledJob));
+    return;
+  }
+
+  const [existingJob] = await db
+    .select({ id: renderJobsTable.id })
+    .from(renderJobsTable)
+    .where(and(
+      eq(renderJobsTable.id, params.data.id),
+      eq(renderJobsTable.userId, req.authUser!.id),
+    ))
+    .limit(1);
+
+  if (!existingJob) {
+    res.status(404).json({ error: "Render job not found." });
+    return;
+  }
+
+  res.status(409).json({ error: "Only queued render jobs can be cancelled." });
 });
 
 router.post("/videos/render", async (req, res): Promise<void> => {

@@ -4,7 +4,7 @@ import { projectsTable } from "./projects";
 import { renderedVideosTable } from "./rendered-videos";
 import { usersTable } from "./users";
 
-export type RenderJobStatus = "queued" | "rendering" | "uploading" | "completed" | "failed";
+export type RenderJobStatus = "queued" | "rendering" | "uploading" | "completed" | "failed" | "cancelled";
 
 export type VideoRenderSnapshot = {
   userId: string;

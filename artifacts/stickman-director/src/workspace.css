@@ -182,7 +182,8 @@ html[lang="am-ET"] .display,html[lang="ar"] .display{font-family:inherit;font-we
 .background-render-banner>span,.project-render-status>span{flex:1;min-width:0}
 .render-status-complete{border-color:#c8dfc8;background:#edf7ed;color:#43664a}
 .render-status-failed{border-color:#e6c7bd;background:#fcf0ec;color:#914e40}
-.render-status-complete i,.render-status-failed i{animation:none;border-color:currentColor}
+.render-status-cancelled{border-color:#ddd8cc;background:#f2f0e9;color:#756f61}
+.render-status-complete i,.render-status-failed i,.render-status-cancelled i{animation:none;border-color:currentColor}
 .render-status-dismiss{display:inline-flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;border:0;border-radius:6px;background:transparent;color:inherit;cursor:pointer}
 .render-status-dismiss:hover{background:rgba(20,30,25,.08)}
 .project-render-status{align-items:flex-start;flex-wrap:wrap}

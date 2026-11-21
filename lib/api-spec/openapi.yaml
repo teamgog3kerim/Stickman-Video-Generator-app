@@ -341,6 +341,43 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/RenderJob"
+  /videos/render-jobs/{id}/cancel:
+    post:
+      operationId: cancelRenderJob
+      tags: [videos]
+      summary: Cancel a queued render job owned by the current account
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Render job cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RenderJob"
+        "400":
+          description: Invalid render job ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Render job not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Render job is no longer queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /videos/downloads:
     get:
       operationId: listDownloadedVideos
@@ -1101,7 +1138,7 @@ components:
           type: string
         status:
           type: string
-          enum: [queued, rendering, uploading, completed, failed]
+          enum: [queued, rendering, uploading, completed, failed, cancelled]
         progress:
           type: integer
           minimum: 0

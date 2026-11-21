@@ -8,7 +8,7 @@ import { VideoShareDialog } from '@/components/video-share-dialog';
 import {
   getGetCurrentUserQueryKey, getListAdminUsersQueryKey, getListDownloadedVideosQueryKey, getListProjectsQueryKey, getListRenderJobsQueryKey, getListSocialConnectionsQueryKey, getListSocialProvidersQueryKey, getRenderVideoMutationKey,
   useAuthenticateTelegram, useCreateProject, useDeleteDownloadedVideo, useDeleteProject, useGenerateStoryboard, useGetCurrentUser,
-  useListAdminUsers, useListDownloadedVideos, useListProjects, useListRenderJobs, useListSocialProviders, useLogOut, useRenderVideo,
+  useCancelRenderJob, useListAdminUsers, useListDownloadedVideos, useListProjects, useListRenderJobs, useListSocialProviders, useLogOut, useRenderVideo,
   useRunTelegramDataCutover, useUpdateProject, useApproveProject,
   useDisconnectSocialAccount, useListSocialConnections, useUpdateSocialProviderProfile, useUpdateUserPreferences,
 } from '@workspace/api-client-react';
@@ -127,6 +127,18 @@ function AppRoutes() {
   const logout = useLogOut();
   const savePreferences = useUpdateUserPreferences();
   const notify = (message: string) => setToast(t(message));
+  const cancelRender = useCancelRenderJob({
+    mutation: {
+      onSuccess: () => {
+        cache.invalidateQueries({ queryKey: getListRenderJobsQueryKey() });
+        notify('Queued render cancelled.');
+      },
+      onError: error => {
+        cache.invalidateQueries({ queryKey: getListRenderJobsQueryKey() });
+        notify(errorText(error));
+      },
+    },
+  });
   useEffect(() => {
     for (const job of renderJobs) {
       if (job.status === 'completed' && !handledRenderCompletions.current.has(job.id)) {
@@ -274,12 +286,13 @@ function AppRoutes() {
                   : t(visibleRenderJob.errorMessage ?? 'The render stopped before the MP4 could be saved. Your project is unchanged; try again.')}</span>
           {visibleRenderJob.status==='completed'&&<button className="text-link" type="button" onClick={()=>setLocation('/downloads')}>{t('Open video library')} <ArrowRight size={13}/></button>}
           {visibleRenderJob.status==='failed'&&<button className="text-link" type="button" onClick={()=>setLocation('/studio')}>{t('Open studio')} <ArrowRight size={13}/></button>}
+          {visibleRenderJob.status==='queued'&&<button className="text-link" type="button" data-testid="button-cancel-queued-render" disabled={cancelRender.isPending} onClick={()=>cancelRender.mutate({id:visibleRenderJob.id})}>{cancelRender.isPending?t('Cancelling…'):t('Cancel render')}</button>}
           <button className="render-status-dismiss" type="button" aria-label={t('Dismiss render status')} onClick={()=>setDismissedRenderJobId(visibleRenderJob.id)}><X size={14}/></button>
         </div>}
       <div className={user?'content':'public-content'}>
         <Switch>
           <Route path="/"><Landing user={user} onStudio={()=>setLocation('/studio')} onLocation={setLocation}/></Route>
-          <Route path="/studio">{user ? <Editor user={user} projects={projects} projectsLoading={projectsQuery.isLoading} projectsError={projectsQuery.isError} retryProjects={()=>projectsQuery.refetch()} current={current} setCurrent={setCurrent} notify={notify} renderJobs={renderJobs} onProjects={()=>setLocation('/projects')} onStyles={()=>setLocation('/styles')} onDownloads={()=>setLocation('/downloads')}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
+          <Route path="/studio">{user ? <Editor user={user} projects={projects} projectsLoading={projectsQuery.isLoading} projectsError={projectsQuery.isError} retryProjects={()=>projectsQuery.refetch()} current={current} setCurrent={setCurrent} notify={notify} renderJobs={renderJobs} cancelRender={(jobId)=>cancelRender.mutate({id:jobId})} cancelRenderPending={cancelRender.isPending} onProjects={()=>setLocation('/projects')} onStyles={()=>setLocation('/styles')} onDownloads={()=>setLocation('/downloads')}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
           <Route path="/ideas">{user ? <IdeasPage contentLanguage={user.contentLanguage} locale={locale} isUsingIdea={ideaHandoffPending} onUseIdea={useIdeaInStudio}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
           <Route path="/projects">{user ? <ProjectsPage projects={projects} defaultLanguage={user.contentLanguage} loading={projectsQuery.isLoading} error={projectsQuery.isError} retry={()=>projectsQuery.refetch()} open={p=>{setCurrent(p);setLocation('/studio');}} notify={notify} onBack={()=>setLocation('/studio')}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
           <Route path="/downloads">{user ? <DownloadsPage user={user} onBack={()=>setLocation('/studio')} notify={notify}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
@@ -416,7 +429,7 @@ function ActionDialog({config,onClose}:{config:ActionDialogConfig|null;onClose:(
   </Dialog>;
 }
 
-function Editor({user,projects,projectsLoading,projectsError,retryProjects,current,setCurrent,notify,renderJobs,onProjects,onStyles,onDownloads}:{user:SessionUser;projects:Project[];projectsLoading:boolean;projectsError:boolean;retryProjects:()=>void;current:Project|null;setCurrent:(p:Project)=>void;notify:(s:string)=>void;renderJobs:RenderJob[];onProjects:()=>void;onStyles:()=>void;onDownloads:()=>void}) {
+function Editor({user,projects,projectsLoading,projectsError,retryProjects,current,setCurrent,notify,renderJobs,cancelRender,cancelRenderPending,onProjects,onStyles,onDownloads}:{user:SessionUser;projects:Project[];projectsLoading:boolean;projectsError:boolean;retryProjects:()=>void;current:Project|null;setCurrent:(p:Project)=>void;notify:(s:string)=>void;renderJobs:RenderJob[];cancelRender:(jobId:string)=>void;cancelRenderPending:boolean;onProjects:()=>void;onStyles:()=>void;onDownloads:()=>void}) {
   const t=translateActive;
   const create=useCreateProject();const update=useUpdateProject();const generate=useGenerateStoryboard();const render=useRenderVideo({mutation:{onSuccess:()=>{queryClient.invalidateQueries({queryKey:getListRenderJobsQueryKey()});notify('Render queued. You can leave the studio; your MP4 will be saved to the library.');},onError:e=>notify(errorText(e))}});const activeRenderCount=useIsMutating({mutationKey:getRenderVideoMutationKey()});const approve=useApproveProject();
   const [activeTab,setActiveTab]=useState<'idea'|'script'>('idea');
@@ -476,7 +489,7 @@ function Editor({user,projects,projectsLoading,projectsError,retryProjects,curre
        {(update.isPending||approve.isPending)&&<div className="render-progress" role="status" aria-live="polite" data-testid="status-approval-progress"><i/>{t('Saving your approved storyboard…')}</div>}
       {approve.isError&&<div className="inline-error" role="alert" data-testid="status-approval-error">{errorText(approve.error)}</div>}
       {render.isError&&<div className="inline-error" role="alert" data-testid="status-render-error">{errorText(render.error)}</div>}
-        {projectRenderJob&&<div className={`render-progress project-render-status ${projectRenderJob.status==='failed'?'render-status-failed':''} ${projectRenderJob.status==='completed'?'render-status-complete':''}`} role="status" aria-live="polite" data-testid="status-project-render-job"><i/><span>{projectRenderJob.status==='queued'?t('Your render is waiting in the queue. You can leave the studio; it will keep working.'):projectRenderJob.status==='rendering'?t('Rendering your MP4 in the background… {{progress}}%',{progress:projectRenderJob.progress}):projectRenderJob.status==='uploading'?t('The render is finished. Saving the MP4 to your library…'):projectRenderJob.status==='completed'?t('Your MP4 is ready in the Downloaded videos library.'):t(projectRenderJob.errorMessage??'The render stopped before the MP4 could be saved. Your project is unchanged; try again.')}</span>{projectRenderJob.status==='completed'&&<button className="text-link" type="button" onClick={onDownloads}>{t('Open video library')} <ArrowRight size={13}/></button>}{projectRenderJob.status==='failed'&&project.approvedAt&&<button className="text-link" type="button" disabled={renderBusy} onClick={doRender}>{t('Try rendering again')} <ArrowRight size={13}/></button>}</div>}
+         {projectRenderJob&&<div className={`render-progress project-render-status ${projectRenderJob.status==='failed'?'render-status-failed':''} ${projectRenderJob.status==='completed'?'render-status-complete':''} ${projectRenderJob.status==='cancelled'?'render-status-cancelled':''}`} role="status" aria-live="polite" data-testid="status-project-render-job"><i/><span>{projectRenderJob.status==='queued'?t('Your render is waiting in the queue. You can leave the studio; it will keep working.'):projectRenderJob.status==='rendering'?t('Rendering your MP4 in the background… {{progress}}%',{progress:projectRenderJob.progress}):projectRenderJob.status==='uploading'?t('The render is finished. Saving the MP4 to your library…'):projectRenderJob.status==='completed'?t('Your MP4 is ready in the Downloaded videos library.'):projectRenderJob.status==='cancelled'?t('This render was cancelled before it started.'):t(projectRenderJob.errorMessage??'The render stopped before the MP4 could be saved. Your project is unchanged; try again.')}</span>{projectRenderJob.status==='queued'&&<button className="text-link" type="button" data-testid="button-cancel-studio-render" disabled={cancelRenderPending} onClick={()=>cancelRender(projectRenderJob.id)}>{cancelRenderPending?t('Cancelling…'):t('Cancel render')}</button>}{projectRenderJob.status==='completed'&&<button className="text-link" type="button" onClick={onDownloads}>{t('Open video library')} <ArrowRight size={13}/></button>}{projectRenderJob.status==='failed'&&project.approvedAt&&<button className="text-link" type="button" disabled={renderBusy} onClick={doRender}>{t('Try rendering again')} <ArrowRight size={13}/></button>}</div>}
      </section></div><footer className="editor-footer"><span>{t('Made for the part before the render.')}</span><span className="mono">{t('PRIVATE PROJECT')} · {t(chosen.name)}</span></footer><ActionDialog config={dialog} onClose={()=>setDialog(null)}/>
   </div>;
 }

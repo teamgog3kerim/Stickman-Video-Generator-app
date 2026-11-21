@@ -1221,6 +1221,80 @@ export function useListRenderJobs<TData = Awaited<ReturnType<typeof listRenderJo
 
 
 
+export const getCancelRenderJobUrl = (id: string,) => {
+
+
+
+
+  return `/api/videos/render-jobs/${id}/cancel`
+}
+
+/**
+ * @summary Cancel a queued render job owned by the current account
+ */
+export const cancelRenderJob = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<RenderJob> => {
+
+  return customFetch<RenderJob>(getCancelRenderJobUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCancelRenderJobMutationKey = () => ['cancelRenderJob'] as const;
+
+export const getCancelRenderJobMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelRenderJob>>, TError,CancelRenderJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelRenderJob>>, TError,CancelRenderJobMutationVariables, TContext> => {
+
+const mutationKey = getCancelRenderJobMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelRenderJob>>, CancelRenderJobMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  cancelRenderJob(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelRenderJobMutationResult = NonNullable<Awaited<ReturnType<typeof cancelRenderJob>>>
+
+    export type CancelRenderJobMutationError = ErrorType<ErrorResponse>
+    export type CancelRenderJobMutationVariables = {id: string}
+
+    /**
+ * @summary Cancel a queued render job owned by the current account
+ */
+export const useCancelRenderJob = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelRenderJob>>, TError,CancelRenderJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cancelRenderJob>>,
+        TError,
+        CancelRenderJobMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCancelRenderJobMutationOptions(options));
+    }
+
 export const getListDownloadedVideosUrl = () => {
 
 
