@@ -374,6 +374,40 @@ export interface VideoRenderInput {
   projectId: string;
 }
 
+export type RenderJobStatus = typeof RenderJobStatus[keyof typeof RenderJobStatus];
+
+
+export const RenderJobStatus = {
+  queued: 'queued',
+  rendering: 'rendering',
+  uploading: 'uploading',
+  completed: 'completed',
+  failed: 'failed',
+} as const;
+
+export interface RenderJob {
+  id: string;
+  /** @nullable */
+  projectId: string | null;
+  title: string;
+  status: RenderJobStatus;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  progress: number;
+  /** @nullable */
+  errorMessage: string | null;
+  /** @nullable */
+  videoId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** @nullable */
+  startedAt: string | null;
+  /** @nullable */
+  completedAt: string | null;
+}
+
 export type DownloadedVideoAspectRatio = typeof DownloadedVideoAspectRatio[keyof typeof DownloadedVideoAspectRatio];
 
 

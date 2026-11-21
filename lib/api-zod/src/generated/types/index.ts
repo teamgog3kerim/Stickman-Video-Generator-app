@@ -25,6 +25,8 @@ export * from './project';
 export * from './projectInput';
 export * from './projectInputAspectRatio';
 export * from './projectInputEngine';
+export * from './renderJob';
+export * from './renderJobStatus';
 export * from './scene';
 export * from './sceneEntrance';
 export * from './sceneExit';

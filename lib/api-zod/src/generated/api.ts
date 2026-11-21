@@ -734,13 +734,54 @@ export const GenerateStoryboardResponse = zod.object({
 
 
 /**
- * @summary Render a project as a downloadable MP4
+ * @summary Queue an approved project for background MP4 rendering
  */
 export const RenderVideoBody = zod.object({
   "projectId": zod.string().uuid()
 })
 
-export const RenderVideoResponse = zod.unknown()
+export const renderVideoResponseProgressMin = 0;
+export const renderVideoResponseProgressMax = 100;
+
+
+
+export const RenderVideoResponse = zod.object({
+  "id": zod.string().uuid(),
+  "projectId": zod.string().uuid().nullable(),
+  "title": zod.string(),
+  "status": zod.enum(['queued', 'rendering', 'uploading', 'completed', 'failed']),
+  "progress": zod.number().int().min(renderVideoResponseProgressMin).max(renderVideoResponseProgressMax),
+  "errorMessage": zod.string().nullable(),
+  "videoId": zod.string().uuid().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "startedAt": zod.coerce.date().nullable(),
+  "completedAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * @summary List recent background render jobs for the current account
+ */
+export const listRenderJobsResponseProgressMin = 0;
+export const listRenderJobsResponseProgressMax = 100;
+
+
+
+export const ListRenderJobsResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "projectId": zod.string().uuid().nullable(),
+  "title": zod.string(),
+  "status": zod.enum(['queued', 'rendering', 'uploading', 'completed', 'failed']),
+  "progress": zod.number().int().min(listRenderJobsResponseProgressMin).max(listRenderJobsResponseProgressMax),
+  "errorMessage": zod.string().nullable(),
+  "videoId": zod.string().uuid().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "startedAt": zod.coerce.date().nullable(),
+  "completedAt": zod.coerce.date().nullable()
+})
+export const ListRenderJobsResponse = zod.array(ListRenderJobsResponseItem)
 
 
 /**

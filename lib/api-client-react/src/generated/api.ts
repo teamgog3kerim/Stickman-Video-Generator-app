@@ -29,6 +29,7 @@ import type {
   IdeaResearchResult,
   Project,
   ProjectInput,
+  RenderJob,
   SessionUser,
   SocialConnection,
   SocialCreatorOptions,
@@ -1064,9 +1065,9 @@ export const getRenderVideoUrl = () => {
 }
 
 /**
- * @summary Render a project as a downloadable MP4
+ * @summary Queue an approved project for background MP4 rendering
  */
-export const renderVideo = async (videoRenderInput: VideoRenderInput, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+export const renderVideo = async (videoRenderInput: VideoRenderInput, options?: Parameters<typeof customFetch>[1]): Promise<RenderJob> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -1082,7 +1083,7 @@ export const renderVideo = async (videoRenderInput: VideoRenderInput, options?: 
     }
     return headers;
   };
-return customFetch<Blob>(getRenderVideoUrl(),
+return customFetch<RenderJob>(getRenderVideoUrl(),
   {
     ...options,
     method: 'POST',
@@ -1130,7 +1131,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RenderVideoMutationVariables = {data: BodyType<VideoRenderInput>}
 
     /**
- * @summary Render a project as a downloadable MP4
+ * @summary Queue an approved project for background MP4 rendering
  */
 export const useRenderVideo = <TError = ErrorType<ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renderVideo>>, TError,RenderVideoMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -1142,6 +1143,83 @@ export const useRenderVideo = <TError = ErrorType<ErrorResponse>,
       > => {
       return useMutation(getRenderVideoMutationOptions(options));
     }
+
+export const getListRenderJobsUrl = () => {
+
+
+
+
+  return `/api/videos/render-jobs`
+}
+
+/**
+ * @summary List recent background render jobs for the current account
+ */
+export const listRenderJobs = async ( options?: Parameters<typeof customFetch>[1]): Promise<RenderJob[]> => {
+
+  return customFetch<RenderJob[]>(getListRenderJobsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListRenderJobsQueryKey = () => {
+    return [
+    `/api/videos/render-jobs`
+    ] as const;
+    }
+
+
+export const getListRenderJobsQueryOptions = <TData = Awaited<ReturnType<typeof listRenderJobs>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listRenderJobs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListRenderJobsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listRenderJobs>>> = ({ signal }) => listRenderJobs({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listRenderJobs>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListRenderJobsQueryResult = NonNullable<Awaited<ReturnType<typeof listRenderJobs>>>
+export type ListRenderJobsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List recent background render jobs for the current account
+ */
+
+export function useListRenderJobs<TData = Awaited<ReturnType<typeof listRenderJobs>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listRenderJobs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListRenderJobsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getListDownloadedVideosUrl = () => {
 

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { and, desc, eq, inArray } from "drizzle-orm";
@@ -8,6 +7,7 @@ import {
   GenerateVideoShareCopyParams,
   GenerateVideoShareCopyResponse,
   ListDownloadedVideosResponse,
+  ListRenderJobsResponse,
   RenderVideoBody,
   PublishDownloadedVideoBody,
   PublishDownloadedVideoResponse,
@@ -15,21 +15,18 @@ import {
 import {
   db,
   projectsTable,
+  renderJobsTable,
   renderedVideosTable,
   socialConnectionsTable,
   youtubePostHistoryTable,
-  type ProjectScene,
+  type VideoRenderSnapshot,
 } from "@workspace/db";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { requireAuth } from "../middlewares/auth";
-import { renderStoryboardVideo } from "../lib/videoRenderer";
-import { directStoryboardChoreography } from "../lib/sceneChoreography";
 import { languageInstruction } from "../lib/language";
 import {
   openRenderedVideoObject,
   removeRenderedVideoObject,
-  renderedVideoObjectPath,
-  saveRenderedVideo,
 } from "../lib/renderedVideoStorage";
 import { publishSavedVideo } from "../lib/socialPublishing";
 import { ProviderRequestError } from "../lib/socialOAuth";
@@ -37,55 +34,8 @@ import { ProviderRequestError } from "../lib/socialOAuth";
 const router: IRouter = Router();
 const SHARE_COPY_WINDOW_MS = 15 * 60 * 1000;
 const MAX_SHARE_COPY_GENERATIONS_PER_WINDOW = 8;
-const MAX_SCENES_PER_RENDER = 12;
-const MAX_RENDER_SCENE_NARRATION_CHARACTERS = 3500;
 const shareCopyAttempts = new Map<string, { count: number; resetAt: number }>();
 router.use(requireAuth);
-
-function condenseScenesForRendering(scenes: ProjectScene[]): ProjectScene[] {
-  if (scenes.length <= MAX_SCENES_PER_RENDER) return scenes;
-  const targetGroupSize = Math.ceil(scenes.length / MAX_SCENES_PER_RENDER);
-  const groups: ProjectScene[][] = [];
-  let group: ProjectScene[] = [];
-  let narrationLength = 0;
-  const flush = () => {
-    if (group.length) groups.push(group);
-    group = [];
-    narrationLength = 0;
-  };
-  for (const scene of scenes) {
-    const nextNarrationLength = narrationLength + scene.narration.length;
-    if (
-      group.length
-      && (group.length >= targetGroupSize || nextNarrationLength > MAX_RENDER_SCENE_NARRATION_CHARACTERS)
-    ) {
-      flush();
-    }
-    group.push(scene);
-    narrationLength += scene.narration.length;
-  }
-  flush();
-  return groups.map((beats) => {
-    const first = beats[0]!;
-    const last = beats.at(-1)!;
-    const visualDirection = beats
-      .map((beat, index) => `Beat ${index + 1}: ${beat.visualDirection.trim()}`)
-      .filter((direction) => !direction.endsWith(":"))
-      .join(" Then ")
-      .slice(0, 3600);
-    return {
-      ...first,
-      narration: beats.map((beat) => beat.narration.trim()).filter(Boolean).join(" "),
-      visualDirection,
-      seconds: beats.reduce((total, beat) => total + beat.seconds, 0),
-      visualMetaphor: beats.map((beat) => beat.visualMetaphor).filter(Boolean).join(" · ").slice(0, 300),
-      onScreenText: beats.map((beat) => beat.onScreenText).filter(Boolean).join(" · ").slice(0, 180),
-      soundCue: beats.map((beat) => beat.soundCue).filter(Boolean).join(" · ").slice(0, 160),
-      exit: last.exit,
-      transitionToNext: last.transitionToNext,
-    };
-  });
-}
 
 function takeShareCopySlot(userId: string): boolean {
   const now = Date.now();
@@ -455,6 +405,28 @@ router.post("/videos/downloads/:id/publish", async (req, res): Promise<void> => 
   }
 });
 
+router.get("/videos/render-jobs", async (req, res): Promise<void> => {
+  const jobs = await db
+    .select({
+      id: renderJobsTable.id,
+      projectId: renderJobsTable.projectId,
+      title: renderJobsTable.title,
+      status: renderJobsTable.status,
+      progress: renderJobsTable.progress,
+      errorMessage: renderJobsTable.errorMessage,
+      videoId: renderJobsTable.videoId,
+      createdAt: renderJobsTable.createdAt,
+      updatedAt: renderJobsTable.updatedAt,
+      startedAt: renderJobsTable.startedAt,
+      completedAt: renderJobsTable.completedAt,
+    })
+    .from(renderJobsTable)
+    .where(eq(renderJobsTable.userId, req.authUser!.id))
+    .orderBy(desc(renderJobsTable.createdAt))
+    .limit(20);
+  res.json(ListRenderJobsResponse.parse(jobs));
+});
+
 router.post("/videos/render", async (req, res): Promise<void> => {
   const parsed = RenderVideoBody.safeParse(req.body);
   if (!parsed.success) {
@@ -478,6 +450,10 @@ router.post("/videos/render", async (req, res): Promise<void> => {
   }
   if (!project.approvedAt) {
     res.status(400).json({ error: "Approve the brief before rendering the video." });
+    return;
+  }
+  if (!project.scenes.length) {
+    res.status(400).json({ error: "Add at least one scene before rendering." });
     return;
   }
 
@@ -527,84 +503,91 @@ router.post("/videos/render", async (req, res): Promise<void> => {
     return;
   }
 
-  try {
-    const renderScenes = condenseScenesForRendering(project.scenes);
-    if (renderScenes.length !== project.scenes.length) {
-      req.log.info(
-        { originalSceneCount: project.scenes.length, renderSceneCount: renderScenes.length },
-        "Grouped brief beats for efficient video rendering",
-      );
-    }
-    const directedScenes = directStoryboardChoreography(
-      renderScenes,
-      project.styleId,
-      project.contentLanguage,
-      project.topic,
-    );
-    const rendered = await renderStoryboardVideo({
-      title: project.title,
-      topic: project.topic,
-      aspectRatio: project.aspectRatio,
-      styleId: project.styleId,
-      voiceover: project.voiceover,
-      subtitles: project.subtitles,
-      contentLanguage: project.contentLanguage,
-      scenes: directedScenes,
-      cartoonCast: project.cartoonCast,
-    });
-    const videoId = randomUUID();
-    const objectPath = renderedVideoObjectPath(req.authUser!.id, videoId);
-    let objectSaved = false;
-    try {
-      await saveRenderedVideo(rendered.buffer, objectPath, rendered.filename);
-      objectSaved = true;
-      await db.insert(renderedVideosTable).values({
-        id: videoId,
-        userId: req.authUser!.id,
-        projectId: project.id,
-        title: project.title,
-        topic: project.topic,
-        contentContext: [
-          project.hook,
-          project.takeaway,
-          ...project.scenes.map((scene) => `${scene.title}: ${scene.narration}`),
-        ]
-          .filter(Boolean)
-          .join("\n")
-          .slice(0, 20000),
-        aspectRatio: project.aspectRatio,
-        contentLanguage: project.contentLanguage,
-        durationSeconds: targetDurationSeconds,
-        fileName: rendered.filename,
-        objectPath,
-        byteSize: rendered.buffer.length,
-      });
-    } catch (storageError) {
-      if (objectSaved) {
-        try {
-          await removeRenderedVideoObject(objectPath);
-        } catch (cleanupError) {
-          req.log.error({ err: cleanupError, videoId }, "Failed to clean up an unlisted rendered video");
-        }
-      }
-      throw storageError;
-    }
-
-    res.setHeader("Content-Type", "video/mp4");
-    res.setHeader("Content-Disposition", `attachment; filename="${rendered.filename}"`);
-    res.setHeader("Content-Length", rendered.buffer.length);
-    res.send(rendered.buffer);
-  } catch (error) {
-    req.log.error(
-      {
-        errorName: error instanceof Error ? error.name : "UnknownError",
-        errorMessage: error instanceof Error ? error.message : String(error),
-        errorStack: error instanceof Error ? error.stack : undefined,
-      },
-      "Video render failed",
-    );
-    res.status(500).json({ error: "Video rendering failed. Check the brief and try again." });
+  const activeStatuses = ["queued", "rendering", "uploading"] as const;
+  const existingJob = await db
+    .select({
+      id: renderJobsTable.id,
+      projectId: renderJobsTable.projectId,
+      title: renderJobsTable.title,
+      status: renderJobsTable.status,
+      progress: renderJobsTable.progress,
+      errorMessage: renderJobsTable.errorMessage,
+      videoId: renderJobsTable.videoId,
+      createdAt: renderJobsTable.createdAt,
+      updatedAt: renderJobsTable.updatedAt,
+      startedAt: renderJobsTable.startedAt,
+      completedAt: renderJobsTable.completedAt,
+    })
+    .from(renderJobsTable)
+    .where(and(
+      eq(renderJobsTable.userId, req.authUser!.id),
+      eq(renderJobsTable.projectId, project.id),
+      inArray(renderJobsTable.status, activeStatuses),
+    ))
+    .orderBy(desc(renderJobsTable.createdAt))
+    .limit(1);
+  if (existingJob[0]) {
+    res.status(202).json(ListRenderJobsResponse.element.parse(existingJob[0]));
+    return;
   }
+
+  const activeJobs = await db
+    .select({ id: renderJobsTable.id })
+    .from(renderJobsTable)
+    .where(and(
+      eq(renderJobsTable.userId, req.authUser!.id),
+      inArray(renderJobsTable.status, activeStatuses),
+    ));
+  if (activeJobs.length >= 3) {
+    res.status(409).json({ error: "You already have three videos waiting or rendering. Please wait for one to finish." });
+    return;
+  }
+
+  const payload: VideoRenderSnapshot = {
+    userId: req.authUser!.id,
+    projectId: project.id,
+    title: project.title,
+    topic: project.topic,
+    hook: project.hook,
+    takeaway: project.takeaway,
+    styleId: project.styleId,
+    aspectRatio: project.aspectRatio,
+    voiceover: project.voiceover,
+    subtitles: project.subtitles,
+    contentLanguage: project.contentLanguage,
+    scenes: project.scenes,
+    cartoonCast: project.cartoonCast,
+    durationSeconds: targetDurationSeconds,
+  };
+  const [job] = await db
+    .insert(renderJobsTable)
+    .values({
+      userId: req.authUser!.id,
+      projectId: project.id,
+      title: project.title,
+      status: "queued",
+      progress: 0,
+      payload,
+    })
+    .returning({
+      id: renderJobsTable.id,
+      projectId: renderJobsTable.projectId,
+      title: renderJobsTable.title,
+      status: renderJobsTable.status,
+      progress: renderJobsTable.progress,
+      errorMessage: renderJobsTable.errorMessage,
+      videoId: renderJobsTable.videoId,
+      createdAt: renderJobsTable.createdAt,
+      updatedAt: renderJobsTable.updatedAt,
+      startedAt: renderJobsTable.startedAt,
+      completedAt: renderJobsTable.completedAt,
+    });
+  if (!job) {
+    res.status(500).json({ error: "The render could not be added to the queue. Please try again." });
+    return;
+  }
+  req.log.info({ jobId: job.id, userId: req.authUser!.id, projectId: project.id }, "Video render queued");
+  res.status(202).json(ListRenderJobsResponse.element.parse(job));
 });
 
 export default router;

@@ -6,13 +6,13 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, Check, ChevronDo
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { VideoShareDialog } from '@/components/video-share-dialog';
 import {
-  getGetCurrentUserQueryKey, getListAdminUsersQueryKey, getListDownloadedVideosQueryKey, getListProjectsQueryKey, getListSocialConnectionsQueryKey, getListSocialProvidersQueryKey, getRenderVideoMutationKey,
+  getGetCurrentUserQueryKey, getListAdminUsersQueryKey, getListDownloadedVideosQueryKey, getListProjectsQueryKey, getListRenderJobsQueryKey, getListSocialConnectionsQueryKey, getListSocialProvidersQueryKey, getRenderVideoMutationKey,
   useAuthenticateTelegram, useCreateProject, useDeleteDownloadedVideo, useDeleteProject, useGenerateStoryboard, useGetCurrentUser,
-  useListAdminUsers, useListDownloadedVideos, useListProjects, useListSocialProviders, useLogOut, useRenderVideo,
+  useListAdminUsers, useListDownloadedVideos, useListProjects, useListRenderJobs, useListSocialProviders, useLogOut, useRenderVideo,
   useRunTelegramDataCutover, useUpdateProject, useApproveProject,
   useDisconnectSocialAccount, useListSocialConnections, useUpdateSocialProviderProfile, useUpdateUserPreferences,
 } from '@workspace/api-client-react';
-import type { AdminUser, CartoonCastMember, DataCutoverResult, DownloadedVideo, Project, ProjectInput, Scene, SessionUser, SocialConnection, SocialProviderStatus } from '@workspace/api-client-react';
+import type { AdminUser, CartoonCastMember, DataCutoverResult, DownloadedVideo, Project, ProjectInput, RenderJob, Scene, SessionUser, SocialConnection, SocialProviderStatus } from '@workspace/api-client-react';
 import type { VideoIdea } from '@workspace/api-client-react';
 import { LanguageProvider, LanguageSwitcher, translateActive, useI18n, type LanguageCode } from '@/lib/i18n';
 import { IdeasPage } from '@/pages/ideas-page';
@@ -96,9 +96,22 @@ function AppRoutes() {
   const [location, setLocation] = useLocation();
   const routeHistory = useRef<string[]>([]);
   const cache = useQueryClient();
-  const activeRenderCount = useIsMutating({ mutationKey: getRenderVideoMutationKey() });
   const session = useGetCurrentUser({ query: { queryKey: getGetCurrentUserQueryKey(), retry: false } });
   const user = session.data as SessionUser | undefined;
+  const renderJobsQuery = useListRenderJobs({ query: {
+    queryKey: getListRenderJobsQueryKey(),
+    enabled: !!user,
+    refetchInterval: query => query.state.data?.some(job => job.status === 'queued' || job.status === 'rendering' || job.status === 'uploading') ? 2500 : false,
+  } });
+  const renderJobs = (renderJobsQuery.data ?? []) as RenderJob[];
+  const activeRenderJobs = renderJobs.filter(job => job.status === 'queued' || job.status === 'rendering' || job.status === 'uploading');
+  const recentTerminalRender = renderJobs.find(job =>
+    (job.status === 'completed' || job.status === 'failed')
+    && Date.now() - new Date(job.updatedAt).getTime() < 10 * 60 * 1000,
+  );
+  const visibleRenderJob = activeRenderJobs[0] ?? recentTerminalRender;
+  const [dismissedRenderJobId, setDismissedRenderJobId] = useState('');
+  const handledRenderCompletions = useRef(new Set<string>());
   const telegramLogin = useAuthenticateTelegram();
   const telegramInitData = window.Telegram?.WebApp?.initData ?? '';
   const telegramLoginAttempted = useRef(false);
@@ -114,6 +127,14 @@ function AppRoutes() {
   const logout = useLogOut();
   const savePreferences = useUpdateUserPreferences();
   const notify = (message: string) => setToast(t(message));
+  useEffect(() => {
+    for (const job of renderJobs) {
+      if (job.status === 'completed' && !handledRenderCompletions.current.has(job.id)) {
+        handledRenderCompletions.current.add(job.id);
+        cache.invalidateQueries({ queryKey: getListDownloadedVideosQueryKey() });
+      }
+    }
+  }, [renderJobs, cache]);
   useEffect(() => {
     const webApp = window.Telegram?.WebApp;
     if (!webApp) return;
@@ -240,11 +261,25 @@ function AppRoutes() {
     {user && mobileNav && <button className="mobile-scrim" onClick={()=>setMobileNav(false)} aria-label={t('Close navigation')}/>}
     <main className={`main-area ${!user ? 'public-main' : ''}`}>
        {user && <header className="topbar"><button className="hamburger" data-testid="button-open-nav" onClick={()=>setMobileNav(true)} aria-label={t('Open menu')}><Menu size={20}/></button><div className="crumb"><span>Stickman Director</span><span className="crumb-slash">/</span><strong>{routeLabel(location)}</strong></div><div className="top-actions">{location==='/studio' && <span className="local-save" data-testid="status-private-workspace"><i className="saved-dot"/>{t('Private workspace')}</span>}<LanguageSwitcher onChange={changeInterfaceLanguage}/></div></header>}
-       {user && activeRenderCount > 0 && <div className="render-progress background-render-banner" role="status" aria-live="polite" data-testid="status-background-render"><i/>{t('Your MP4 is rendering in the background. You can move to another page; it will be saved to your Downloaded videos library.')}</div>}
+        {user && visibleRenderJob && visibleRenderJob.id !== dismissedRenderJobId && <div className={`render-progress background-render-banner ${visibleRenderJob.status==='failed'?'render-status-failed':''} ${visibleRenderJob.status==='completed'?'render-status-complete':''}`} role="status" aria-live="polite" data-testid="status-background-render">
+          <i/>
+          <span>{visibleRenderJob.status==='queued'
+            ? t('Render queued for {{title}}. You can leave this page; it will continue in the background.',{title:visibleRenderJob.title})
+            : visibleRenderJob.status==='rendering'
+              ? t('Rendering {{title}} in the background… {{progress}}%',{title:visibleRenderJob.title,progress:visibleRenderJob.progress})
+              : visibleRenderJob.status==='uploading'
+                ? t('Saving {{title}} to your video library…',{title:visibleRenderJob.title})
+                : visibleRenderJob.status==='completed'
+                  ? t('MP4 ready: {{title}}. It is saved in your video library.',{title:visibleRenderJob.title})
+                  : t(visibleRenderJob.errorMessage ?? 'The render stopped before the MP4 could be saved. Your project is unchanged; try again.')}</span>
+          {visibleRenderJob.status==='completed'&&<button className="text-link" type="button" onClick={()=>setLocation('/downloads')}>{t('Open video library')} <ArrowRight size={13}/></button>}
+          {visibleRenderJob.status==='failed'&&<button className="text-link" type="button" onClick={()=>setLocation('/studio')}>{t('Open studio')} <ArrowRight size={13}/></button>}
+          <button className="render-status-dismiss" type="button" aria-label={t('Dismiss render status')} onClick={()=>setDismissedRenderJobId(visibleRenderJob.id)}><X size={14}/></button>
+        </div>}
       <div className={user?'content':'public-content'}>
         <Switch>
           <Route path="/"><Landing user={user} onStudio={()=>setLocation('/studio')} onLocation={setLocation}/></Route>
-          <Route path="/studio">{user ? <Editor user={user} projects={projects} projectsLoading={projectsQuery.isLoading} projectsError={projectsQuery.isError} retryProjects={()=>projectsQuery.refetch()} current={current} setCurrent={setCurrent} notify={notify} onProjects={()=>setLocation('/projects')} onStyles={()=>setLocation('/styles')}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
+          <Route path="/studio">{user ? <Editor user={user} projects={projects} projectsLoading={projectsQuery.isLoading} projectsError={projectsQuery.isError} retryProjects={()=>projectsQuery.refetch()} current={current} setCurrent={setCurrent} notify={notify} renderJobs={renderJobs} onProjects={()=>setLocation('/projects')} onStyles={()=>setLocation('/styles')} onDownloads={()=>setLocation('/downloads')}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
           <Route path="/ideas">{user ? <IdeasPage contentLanguage={user.contentLanguage} locale={locale} isUsingIdea={ideaHandoffPending} onUseIdea={useIdeaInStudio}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
           <Route path="/projects">{user ? <ProjectsPage projects={projects} defaultLanguage={user.contentLanguage} loading={projectsQuery.isLoading} error={projectsQuery.isError} retry={()=>projectsQuery.refetch()} open={p=>{setCurrent(p);setLocation('/studio');}} notify={notify} onBack={()=>setLocation('/studio')}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
           <Route path="/downloads">{user ? <DownloadsPage user={user} onBack={()=>setLocation('/studio')} notify={notify}/> : <TelegramSignIn loading={session.isLoading||telegramLogin.isPending} error={telegramLogin.error}/>}</Route>
@@ -381,19 +416,22 @@ function ActionDialog({config,onClose}:{config:ActionDialogConfig|null;onClose:(
   </Dialog>;
 }
 
-function Editor({user,projects,projectsLoading,projectsError,retryProjects,current,setCurrent,notify,onProjects,onStyles}:{user:SessionUser;projects:Project[];projectsLoading:boolean;projectsError:boolean;retryProjects:()=>void;current:Project|null;setCurrent:(p:Project)=>void;notify:(s:string)=>void;onProjects:()=>void;onStyles:()=>void}) {
+function Editor({user,projects,projectsLoading,projectsError,retryProjects,current,setCurrent,notify,renderJobs,onProjects,onStyles,onDownloads}:{user:SessionUser;projects:Project[];projectsLoading:boolean;projectsError:boolean;retryProjects:()=>void;current:Project|null;setCurrent:(p:Project)=>void;notify:(s:string)=>void;renderJobs:RenderJob[];onProjects:()=>void;onStyles:()=>void;onDownloads:()=>void}) {
   const t=translateActive;
-  const create=useCreateProject();const update=useUpdateProject();const generate=useGenerateStoryboard();const renderFileTitle=useRef('video');const render=useRenderVideo({mutation:{onSuccess:blob=>{const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`${slug(renderFileTitle.current)}.mp4`;a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);queryClient.invalidateQueries({queryKey:getListDownloadedVideosQueryKey()});notify('MP4 downloaded and saved to your library');},onError:e=>notify(errorText(e))}});const activeRenderCount=useIsMutating({mutationKey:getRenderVideoMutationKey()});const renderBusy=render.isPending||activeRenderCount>0;const approve=useApproveProject();
+  const create=useCreateProject();const update=useUpdateProject();const generate=useGenerateStoryboard();const render=useRenderVideo({mutation:{onSuccess:()=>{queryClient.invalidateQueries({queryKey:getListRenderJobsQueryKey()});notify('Render queued. You can leave the studio; your MP4 will be saved to the library.');},onError:e=>notify(errorText(e))}});const activeRenderCount=useIsMutating({mutationKey:getRenderVideoMutationKey()});const approve=useApproveProject();
   const [activeTab,setActiveTab]=useState<'idea'|'script'>('idea');
   const [dialog,setDialog]=useState<ActionDialogConfig|null>(null);
   const project=current;
+   const projectRenderJob=project?renderJobs.find(job=>job.projectId===project.id):undefined;
+   const projectRenderActive=projectRenderJob?.status==='queued'||projectRenderJob?.status==='rendering'||projectRenderJob?.status==='uploading';
+   const renderBusy=render.isPending||activeRenderCount>0||projectRenderActive;
    const patch=(updates:Partial<ProjectInput>)=>{if(!project)return;const scenes=updates.scenes;const sceneRuntime=scenes?.reduce((sum,scene)=>sum+scene.seconds,0);const durationSeconds=updates.durationSeconds??(sceneRuntime!==undefined&&sceneRuntime>=MIN_TARGET_DURATION_SECONDS&&sceneRuntime<=MAX_TARGET_DURATION_SECONDS?sceneRuntime:project.durationSeconds);setCurrent({...project,...updates,durationSeconds,approvedAt:null});};
   const save=()=>{if(!project)return;update.mutate({id:project.id,data:projectInput(project)},{onSuccess:p=>{setCurrent(p);queryClient.invalidateQueries({queryKey:getListProjectsQueryKey()});notify('Project saved');},onError:e=>notify(errorText(e))});};
   const newProject=()=>create.mutate({data:blankProject(user.contentLanguage)},{onSuccess:p=>{setCurrent(p);queryClient.invalidateQueries({queryKey:getListProjectsQueryKey()});notify('New project ready');},onError:e=>notify(errorText(e))});
     const gen=()=>{if(!project?.topic.trim()){notify('Add a topic before generating a storyboard');return;}const durationSeconds=normalizeTargetDuration(project.durationSeconds);patch({durationSeconds});generate.mutate({data:{topic:project.topic,sourceScript:project.script||undefined,styleId:project.styleId,aspectRatio:project.aspectRatio,durationSeconds,contentLanguage:project.contentLanguage,cartoonCast:CARTOON_STYLE_IDS.has(project.styleId)?castForProject(project.cartoonCast):undefined}},{onSuccess:d=>{patch({durationSeconds,title:d.title,script:d.script,hook:d.hook,takeaway:d.takeaway,scenes:d.scenes});notify('Storyboard generated — review every scene');},onError:e=>notify(errorText(e))});};
-   const requestRender=(projectId:string,title:string)=>{renderFileTitle.current=title;render.mutate({data:{projectId}});};
+   const requestRender=()=>{if(project)render.mutate({data:{projectId:project.id}});};
   const approveForRender=()=>{if(!project)return;setDialog({title:'Approve this storyboard?',message:'Review the script and every scene before approving. Any later edit will clear approval.',confirmLabel:'Approve for rendering',onConfirm:()=>update.mutate({id:project.id,data:projectInput(project)},{onSuccess:savedProject=>{setCurrent(savedProject);queryClient.invalidateQueries({queryKey:getListProjectsQueryKey()});approve.mutate({id:project.id},{onSuccess:approvedProject=>{setCurrent(approvedProject);queryClient.invalidateQueries({queryKey:getListProjectsQueryKey()});notify('Project approved for rendering');},onError:e=>notify(errorText(e))});},onError:e=>notify(errorText(e))})});};
-   const doRender=()=>{if(!project||!project.approvedAt){notify('Approve this project before rendering');return;}if(!project.scenes.length){notify('Add at least one scene before rendering');return;}const plannedSeconds=project.scenes.reduce((sum,scene)=>sum+scene.seconds,0);if(plannedSeconds<MIN_TARGET_DURATION_SECONDS||plannedSeconds>MAX_TARGET_DURATION_SECONDS){notify(t('Videos must be 2–3 minutes. Generate a new storyboard or adjust scene durations to fit this range.'));return;}if(project.voiceover){const shortScene=project.scenes.find(scene=>{const words=scene.narration.trim().split(/\s+/).filter(Boolean).length;return words<Math.ceil(scene.seconds*1.45);});if(shortScene){notify(t('Add more narration to “{{title}}” so it can cover its {{seconds}}-second scene.',{title:shortScene.title,seconds:shortScene.seconds}));return;}const longScene=project.scenes.find(scene=>scene.narration.trim().split(/\s+/).filter(Boolean).length>Math.ceil(scene.seconds*3.2));if(longScene){notify(t('Shorten “{{title}}” or give it more screen time.',{title:longScene.title}));return;}}const message=project.voiceover?'Narration will be generated scene-by-scene and paced across the planned runtime. Animated word-highlight captions are included when Subtitles is on. Voiceover uses Replit AI credits.':'Voiceover is off, so the MP4 will have no audio. Turn it on to include narration and synchronized captions.';setDialog({title:'Render and download this video?',message,confirmLabel:'Render MP4',onConfirm:()=>requestRender(project.id,project.title)});};
+    const doRender=()=>{if(!project||!project.approvedAt){notify('Approve this project before rendering');return;}if(!project.scenes.length){notify('Add at least one scene before rendering');return;}const plannedSeconds=project.scenes.reduce((sum,scene)=>sum+scene.seconds,0);if(plannedSeconds<MIN_TARGET_DURATION_SECONDS||plannedSeconds>MAX_TARGET_DURATION_SECONDS){notify(t('Videos must be 2–3 minutes. Generate a new storyboard or adjust scene durations to fit this range.'));return;}if(project.voiceover){const shortScene=project.scenes.find(scene=>{const words=scene.narration.trim().split(/\s+/).filter(Boolean).length;return words<Math.ceil(scene.seconds*1.45);});if(shortScene){notify(t('Add more narration to “{{title}}” so it can cover its {{seconds}}-second scene.',{title:shortScene.title,seconds:shortScene.seconds}));return;}const longScene=project.scenes.find(scene=>scene.narration.trim().split(/\s+/).filter(Boolean).length>Math.ceil(scene.seconds*3.2));if(longScene){notify(t('Shorten “{{title}}” or give it more screen time.',{title:longScene.title}));return;}}const message=project.voiceover?'Narration will be generated scene-by-scene and paced across the planned runtime. Animated word-highlight captions are included when Subtitles is on. Voiceover uses Replit AI credits.':'Voiceover is off, so the MP4 will have no audio. Turn it on to include narration and synchronized captions.';setDialog({title:'Render this video?',message,confirmLabel:'Queue MP4 render',onConfirm:requestRender});};
    const replaceScenes=(scenes:Scene[])=>{const durationSeconds=scenes.reduce((sum,scene)=>sum+scene.seconds,0);patch({scenes,...(durationSeconds>=MIN_TARGET_DURATION_SECONDS&&durationSeconds<=MAX_TARGET_DURATION_SECONDS?{durationSeconds}:{})});};
      const addScene=()=>{if((project?.scenes.length??0)>=40)return;const index=project?.scenes.length??0;replaceScenes([...(project?.scenes??[]),{id:crypto.randomUUID(),title:`${t('Scene')} ${index+1}`,narration:'',visualDirection:'',seconds:6}]);};
    const updateScene=(id:string,updates:Partial<Scene>)=>replaceScenes(project!.scenes.map(s=>s.id===id?{...s,...updates}:s));
@@ -434,15 +472,15 @@ function Editor({user,projects,projectsLoading,projectsError,retryProjects,curre
            <div className="scene-auto-direction" data-testid={`scene-auto-direction-${scene.id}`}><WandSparkles size={13}/><span>{t('Automatic directing fits movement, shots, camera, and transitions to this scene and nearby story beats.')}</span></div>
          <div className="scene-foot"><span className="scene-cue"><span/>{t('DIRECTED SCENE')}</span><label className="seconds-label">{t('Duration')} <input data-testid={`input-scene-duration-${scene.id}`} type="number" min="1" max="90" value={scene.seconds} onChange={e=>updateScene(scene.id,{seconds:Math.max(1,Math.min(90,Number(e.target.value)||1))})}/> {t('sec')}</label></div></div></article>)}</div>
         {project.scenes.length>0&&<button className="add-scene" data-testid="button-add-scene" disabled={project.scenes.length>=40} onClick={addScene}><Plus size={16}/>{t('Add a scene')}</button>}
-         <div className={`approval-step ${project.approvedAt?'approved':''}`} data-testid="status-project-approval"><div className="approval-copy"><span className="mono">{project.approvedAt?t('APPROVED FOR PRODUCTION'):t('REVIEW GATE · REQUIRED')}</span><strong>{project.approvedAt?t('This version is approved.'):t('Review the board, then approve it.')}</strong><p>{project.approvedAt?`${t('Approved')} ${new Date(project.approvedAt).toLocaleString()}. ${t('Any edits or saves clear approval.')}`:t('Approval saves your current ProjectInput first, then unlocks MP4 rendering.')}</p></div><div className="brief-actions"><button className="btn btn-outline" data-testid="button-save-changes" disabled={update.isPending||approve.isPending} onClick={save} aria-busy={update.isPending}><Check size={15}/>{update.isPending?t('Saving…'):t('Save changes')}</button>{!project.approvedAt&&<button className="btn btn-approve" data-testid="button-approve-project" disabled={update.isPending||approve.isPending||renderBusy||project.scenes.length===0} onClick={approveForRender} aria-busy={approve.isPending}><BadgeCheck size={15}/>{update.isPending||approve.isPending?t('Saving & approving…'):t('Approve for rendering')}</button>}<button className="btn btn-primary" data-testid="button-render-video" disabled={!project.approvedAt||renderBusy||update.isPending||approve.isPending||project.scenes.length===0} onClick={doRender} aria-busy={renderBusy}><Download size={15}/>{renderBusy?t('Rendering…'):!project.approvedAt?t('Approve to unlock render'):t('Render & download MP4')}</button></div></div>
+         <div className={`approval-step ${project.approvedAt?'approved':''}`} data-testid="status-project-approval"><div className="approval-copy"><span className="mono">{project.approvedAt?t('APPROVED FOR PRODUCTION'):t('REVIEW GATE · REQUIRED')}</span><strong>{project.approvedAt?t('This version is approved.'):t('Review the board, then approve it.')}</strong><p>{project.approvedAt?`${t('Approved')} ${new Date(project.approvedAt).toLocaleString()}. ${t('Any edits or saves clear approval.')}`:t('Approval saves your current ProjectInput first, then unlocks MP4 rendering.')}</p></div><div className="brief-actions"><button className="btn btn-outline" data-testid="button-save-changes" disabled={update.isPending||approve.isPending} onClick={save} aria-busy={update.isPending}><Check size={15}/>{update.isPending?t('Saving…'):t('Save changes')}</button>{!project.approvedAt&&<button className="btn btn-approve" data-testid="button-approve-project" disabled={update.isPending||approve.isPending||renderBusy||project.scenes.length===0} onClick={approveForRender} aria-busy={approve.isPending}><BadgeCheck size={15}/>{update.isPending||approve.isPending?t('Saving & approving…'):t('Approve for rendering')}</button>}<button className="btn btn-primary" data-testid="button-render-video" disabled={!project.approvedAt||renderBusy||update.isPending||approve.isPending||project.scenes.length===0} onClick={doRender} aria-busy={renderBusy}><Download size={15}/>{renderBusy?t('Rendering…'):!project.approvedAt?t('Approve to unlock render'):t('Render MP4')}</button></div></div>
        {(update.isPending||approve.isPending)&&<div className="render-progress" role="status" aria-live="polite" data-testid="status-approval-progress"><i/>{t('Saving your approved storyboard…')}</div>}
       {approve.isError&&<div className="inline-error" role="alert" data-testid="status-approval-error">{errorText(approve.error)}</div>}
       {render.isError&&<div className="inline-error" role="alert" data-testid="status-render-error">{errorText(render.error)}</div>}
+        {projectRenderJob&&<div className={`render-progress project-render-status ${projectRenderJob.status==='failed'?'render-status-failed':''} ${projectRenderJob.status==='completed'?'render-status-complete':''}`} role="status" aria-live="polite" data-testid="status-project-render-job"><i/><span>{projectRenderJob.status==='queued'?t('Your render is waiting in the queue. You can leave the studio; it will keep working.'):projectRenderJob.status==='rendering'?t('Rendering your MP4 in the background… {{progress}}%',{progress:projectRenderJob.progress}):projectRenderJob.status==='uploading'?t('The render is finished. Saving the MP4 to your library…'):projectRenderJob.status==='completed'?t('Your MP4 is ready in the Downloaded videos library.'):t(projectRenderJob.errorMessage??'The render stopped before the MP4 could be saved. Your project is unchanged; try again.')}</span>{projectRenderJob.status==='completed'&&<button className="text-link" type="button" onClick={onDownloads}>{t('Open video library')} <ArrowRight size={13}/></button>}{projectRenderJob.status==='failed'&&project.approvedAt&&<button className="text-link" type="button" disabled={renderBusy} onClick={doRender}>{t('Try rendering again')} <ArrowRight size={13}/></button>}</div>}
      </section></div><footer className="editor-footer"><span>{t('Made for the part before the render.')}</span><span className="mono">{t('PRIVATE PROJECT')} · {t(chosen.name)}</span></footer><ActionDialog config={dialog} onClose={()=>setDialog(null)}/>
   </div>;
 }
 function Toggle({label,icon,checked,onChange,testId}:{label:string;icon:ReactNode;checked:boolean;onChange:(v:boolean)=>void;testId:string}) { return <button className={`toggle-row ${checked?'checked':''}`} data-testid={testId} aria-pressed={checked} onClick={()=>onChange(!checked)}><span className="toggle-icon">{icon}</span><span>{translateActive(label)}</span><span className="toggle-switch"><i/></span></button>; }
-function slug(value:string){return value.trim().replace(/[^a-z0-9]+/gi,'-').replace(/^-|-$/g,'').toLowerCase()||'stickman-storyboard';}
 function projectInput(project:Project):ProjectInput { const {id,createdAt,updatedAt,approvedAt,...input}=project; void id; void createdAt; void updatedAt; void approvedAt; return input; }
 function projectHasUnsavedChanges(current:Project,saved?:Project) {
   if(!saved)return true;

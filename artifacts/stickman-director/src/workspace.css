@@ -179,6 +179,14 @@ html[lang="am-ET"] .display,html[lang="ar"] .display{font-family:inherit;font-we
 .render-progress{display:flex;align-items:center;gap:9px;margin-top:11px;padding:11px 13px;border:1px solid #d9e3d5;border-radius:7px;background:#edf2e9;color:#5e7664;font-size:11px;line-height:1.5}
 .background-render-banner{margin:11px 38px 0}
 .render-progress i{width:15px;height:15px;flex:none;border:2px solid #c6d4c1;border-top-color:#5d8267;border-radius:50%;animation:render-spin .8s linear infinite}
+.background-render-banner>span,.project-render-status>span{flex:1;min-width:0}
+.render-status-complete{border-color:#c8dfc8;background:#edf7ed;color:#43664a}
+.render-status-failed{border-color:#e6c7bd;background:#fcf0ec;color:#914e40}
+.render-status-complete i,.render-status-failed i{animation:none;border-color:currentColor}
+.render-status-dismiss{display:inline-flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;border:0;border-radius:6px;background:transparent;color:inherit;cursor:pointer}
+.render-status-dismiss:hover{background:rgba(20,30,25,.08)}
+.project-render-status{align-items:flex-start;flex-wrap:wrap}
+.project-render-status .text-link{margin-inline-start:auto}
 @keyframes render-spin{to{transform:rotate(360deg)}}
 @media(max-width:900px){
   .content{padding-inline:clamp(16px,3vw,26px)}

@@ -2,6 +2,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { migrateDatabase } from "@workspace/db/migrate";
 import { assertRenderedVideoStorageConfigured } from "./lib/renderedVideoStorage";
+import { startVideoRenderWorker } from "./lib/videoRenderWorker";
 
 const rawPort = process.env["PORT"];
 
@@ -25,6 +26,7 @@ async function startServer(): Promise<void> {
     await migrateDatabase();
   }
 
+  startVideoRenderWorker();
   app.listen(port, "0.0.0.0", () => {
     logger.info({ port }, "Server listening");
   });

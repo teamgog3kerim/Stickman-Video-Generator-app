@@ -21,4 +21,5 @@ export * from "./users";
 export * from "./sessions";
 export * from "./projects";
 export * from "./rendered-videos";
+export * from "./render-jobs";
 export * from "./social";

@@ -295,7 +295,7 @@ paths:
     post:
       operationId: renderVideo
       tags: [videos]
-      summary: Render a project as a downloadable MP4
+      summary: Queue an approved project for background MP4 rendering
       requestBody:
         required: true
         content:
@@ -303,19 +303,44 @@ paths:
             schema:
               $ref: "#/components/schemas/VideoRenderInput"
       responses:
-        "200":
-          description: Completed video for an approved project
+        "202":
+          description: Render job accepted and saved for background processing
           content:
-            video/mp4:
+            application/json:
               schema:
-                type: string
-                format: binary
+                $ref: "#/components/schemas/RenderJob"
         "400":
           description: Invalid video brief
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Render queue is full for this account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /videos/render-jobs:
+    get:
+      operationId: listRenderJobs
+      tags: [videos]
+      summary: List recent background render jobs for the current account
+      responses:
+        "200":
+          description: Recent render jobs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RenderJob"
   /videos/downloads:
     get:
       operationId: listDownloadedVideos
@@ -1063,6 +1088,42 @@ components:
           type: string
           format: uuid
       required: [projectId]
+    RenderJob:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: ["string", "null"]
+          format: uuid
+        title:
+          type: string
+        status:
+          type: string
+          enum: [queued, rendering, uploading, completed, failed]
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 100
+        errorMessage:
+          type: ["string", "null"]
+        videoId:
+          type: ["string", "null"]
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: ["string", "null"]
+          format: date-time
+        completedAt:
+          type: ["string", "null"]
+          format: date-time
+      required: [id, projectId, title, status, progress, errorMessage, videoId, createdAt, updatedAt, startedAt, completedAt]
     DownloadedVideo:
       type: object
       properties:
